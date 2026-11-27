@@ -151,7 +151,7 @@ module Henitai
 
     def preload: (Array[String] test_files) -> Preloaded
 
-    def run: (Array[String] test_files) ?{ () -> untyped } -> Integer
+    def run: (Array[String] test_files, ?TestFileOutcomes outcomes) ?{ () -> untyped } -> Integer
 
     def rspec_loaded_cleanly?: () -> bool
   end

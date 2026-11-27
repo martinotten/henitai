@@ -108,15 +108,17 @@ RSpec.describe Henitai::Integration::RspecChildRunner do
   end
 
   # Every phase the run logs, in order. The debug log is the child's only
-  # diagnostic when a mutant child hangs or dies before it reports.
+  # diagnostic when a mutant child hangs or dies before it reports. The runner
+  # owns the whole sequence, so this list is the one place it is pinned.
   def expected_trace
     %w[
+      runner_run_start
       build_rspec_runner_start build_rspec_runner_return
       configure_rspec_runner_start trap_interrupt_start trap_interrupt_return
       runner_configure_start runner_configure_return configure_rspec_runner_return
       load_spec_files_start load_spec_files_return
       run_specs_start
-    ] + ["run_specs_return result=0", "runner_run_ensure"]
+    ] + ["run_specs_return result=0", "runner_run_return status=0", "runner_run_ensure"]
   end
 
   describe "#run" do
@@ -288,9 +290,15 @@ RSpec.describe Henitai::Integration::RspecChildRunner do
           end
         end
 
-        expect([raised_status, debug_messages.grep(/runner_run_(?:system_exit|ensure)/)]).to eq(
-          [3, ["runner_run_system_exit status=3", "runner_run_ensure"]]
-        )
+        # The run never finished, so it must not claim a status nor an
+        # after-run example count for it.
+        expect(
+          [
+            raised_status,
+            debug_messages.grep(/runner_run_(?:system_exit|ensure)/),
+            debug_messages.grep(/RSpec result=|example_count_after_run|runner_run_return/)
+          ]
+        ).to eq([3, ["runner_run_system_exit status=3", "runner_run_ensure"], []])
       end
     end
 
@@ -300,18 +308,65 @@ RSpec.describe Henitai::Integration::RspecChildRunner do
 
         with_debug_child { with_child_rspec_world { runner.run([spec]) } }
 
-        expect(debug_messages.grep(/start|return|ensure/)).to eq(expected_trace)
+        # The exit status line is the epilogue's last call, so it has to be
+        # asserted explicitly: a ReturnValue mutant can otherwise drop it and
+        # nothing in the trace would notice.
+        expect([debug_messages.grep(/start|return|ensure/), debug_messages.grep(/RSpec result=/)])
+          .to eq([expected_trace, ["RSpec result=0"]])
       end
     end
 
-    it "records the loaded example count between loading the spec files and running them" do
+    # A run that executed nothing must not be reported as a pass: the parent
+    # reads the exit status, and zero examples hides a broken environment.
+    it "fails the run when the spec files define no examples" do
+      Dir.mktmpdir do |dir|
+        spec = write_spec(dir, "empty_spec.rb", "# defines no examples\n")
+
+        status, = with_child_rspec_world { runner.run([spec]) }
+
+        expect(status).to eq(1)
+      end
+    end
+
+    it "records the example count before loading, after loading and after running" do
       Dir.mktmpdir do |dir|
         first = write_spec(dir, "a_spec.rb", recording_spec("child runner counted a", File.join(dir, "ran"), "a"))
         second = write_spec(dir, "b_spec.rb", recording_spec("child runner counted b", File.join(dir, "ran"), "b"))
 
         with_debug_child { with_child_rspec_world { runner.run([first, second]) } }
 
-        expect(debug_messages.grep(/example_count/)).to eq(["rspec_world_example_count_after_load=2"])
+        counts = debug_messages.grep(/example_count/)
+        expect([counts.map { |message| message[/example_count_(\w+)=/, 1] }, counts.grep(/after_load/)])
+          .to eq([%w[before_run after_load after_run], ["rspec_world_example_count_after_load=2"]])
+      end
+    end
+
+    # The parent classifies the mutant from the report's failed_tests, so the
+    # run has to attribute a failure to the file that caused it.
+    it "records which spec file failed through RSpec's reporter" do
+      Dir.mktmpdir do |dir|
+        passing = write_spec(dir, "a_spec.rb",
+                             recording_spec("child runner outcome pass", File.join(dir, "ran"), "a"))
+        failing = write_spec(dir, "b_spec.rb", failing_spec("child runner outcome fail"))
+        outcomes = Henitai::TestFileOutcomes.new
+
+        with_child_rspec_world { runner.run([passing, failing], outcomes) }
+
+        expect(outcomes.outcomes).to eq(
+          File.expand_path(passing) => "passed", File.expand_path(failing) => "failed"
+        )
+      end
+    end
+
+    it "records no outcome when the run is skipped" do
+      Dir.mktmpdir do |dir|
+        spec = write_spec(dir, "passing_spec.rb",
+                          recording_spec("child runner skipped outcome", File.join(dir, "ran"), "a"))
+        outcomes = Henitai::TestFileOutcomes.new
+
+        with_child_rspec_world { runner.run([spec], outcomes) { false } }
+
+        expect(outcomes.outcomes).to eq({})
       end
     end
 
