@@ -14,7 +14,6 @@ require_relative "integration/base"
 require_relative "integration/mutant_run_support"
 require_relative "integration/rspec_file_order"
 require_relative "integration/rspec_child_runner"
-require_relative "rspec_outcomes"
 require_relative "integration/rspec_preload"
 require_relative "integration/rspec_test_selection"
 
@@ -112,29 +111,11 @@ module Henitai
 
       private
 
-      def outcome_recording_hook(outcomes, after_load)
-        lambda do
-          RspecOutcomes.register(outcomes, ::RSpec.__send__(:configuration).reporter)
-          after_load.nil? || after_load.call
-        end
-      end
-
-      # Yields once the spec files are loaded and before they run; a falsy
-      # block result skips the run (see MutantRunSupport#run_tests_in_child).
-      def run_tests(test_files, outcomes, &after_load)
-        require "rspec/core"
-        ::RSpec.__send__(:configuration).fail_if_no_examples = true
-        log = child_debug_log
-        log.rspec_trace(test_files:, rspec_options: [], rspec_argv: test_files)
-        log.example_count("before_run")
-        log.write("[henitai-debug-child] runner_run_start")
-        status = rspec_child_runner.run(test_files, &outcome_recording_hook(outcomes, after_load))
-        log.write("[henitai-debug-child] runner_run_return status=#{status.inspect}")
-        log.example_count("after_run")
-        log.rspec_exit(status)
-        return status if status.is_a?(Integer)
-
-        status == true ? 0 : 1
+      # The runner owns the whole child-side sequence (debug trace, outcome
+      # recording, exit status); this only picks which runner to use, so a
+      # fork-server boot and the run cannot fall out of step.
+      def run_tests(test_files, outcomes, &)
+        rspec_child_runner.run(test_files, outcomes, &)
       end
 
       # Inherited unchanged by the forked mutant process. A fork-server boot
