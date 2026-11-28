@@ -3,6 +3,7 @@
 require "stringio"
 require_relative "../process_wakeup"
 require_relative "child_debug_log"
+require_relative "child_report_store"
 require_relative "child_runtime_control"
 require_relative "scenario_log_support"
 
