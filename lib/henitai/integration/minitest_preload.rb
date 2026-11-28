@@ -1,5 +1,6 @@
 # frozen_string_literal: true
 
+require_relative "coverage_suppression"
 require_relative "minitest_autorun"
 require_relative "minitest_load_path"
 require_relative "rails_environment_preloader"

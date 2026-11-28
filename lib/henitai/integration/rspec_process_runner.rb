@@ -1,5 +1,8 @@
 # frozen_string_literal: true
 
+require "fileutils"
+require_relative "child_bootstrap"
+
 module Henitai
   module Integration
     # Tracks real OS child pids for scheduler observability.

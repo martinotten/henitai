@@ -1,20 +1,13 @@
 # frozen_string_literal: true
 
-require "fileutils"
-require "stringio"
-require_relative "process_wakeup"
-require_relative "integration/child_bootstrap"
-require_relative "integration/rspec_process_runner"
-require_relative "integration/scenario_log_support"
-require_relative "integration/child_report_store"
-require_relative "integration/coverage_suppression"
-require_relative "integration/child_debug_log"
-require_relative "integration/loaded_features"
+# Only what Integration::Rspec names itself. Every collaborator under
+# integration/ requires its own siblings and stdlib features, so adding one
+# does not have to touch this list.
 require_relative "integration/base"
 require_relative "integration/mutant_run_support"
-require_relative "integration/rspec_file_order"
 require_relative "integration/rspec_child_runner"
 require_relative "integration/rspec_preload"
+require_relative "integration/rspec_process_runner"
 require_relative "integration/rspec_test_selection"
 
 module Henitai

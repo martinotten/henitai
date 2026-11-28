@@ -1,6 +1,8 @@
 # frozen_string_literal: true
 
-require "fileutils"
+require_relative "child_report_store"
+require_relative "rspec_process_runner"
+require_relative "scenario_log_support"
 
 module Henitai
   module Integration
