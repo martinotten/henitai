@@ -1,10 +1,12 @@
 # frozen_string_literal: true
 
 require "bundler"
+require "fileutils"
 require "json"
 require "open3"
 require "timeout"
 require "tmpdir"
+require "yaml"
 require_relative "../lib/henitai"
 
 #
@@ -191,17 +193,68 @@ module IntegrationSmoke
 
   # The Rails smoke application: DB-backed tests kill mutants of an
   # ActiveRecord model, one deliberate survivor remains, and no mutant ends in
-  # an error status. The Rails version comes from RAILS_VERSION.
+  # an error status. It runs in every execution mode (`jobs` x `fork_server`)
+  # and the verdicts must be identical across modes. The Rails version comes
+  # from RAILS_VERSION.
   class RailsProject < Project
     ERROR_STATUSES = %w[CompileError RuntimeError Timeout].freeze
+    MODES = [
+      { jobs: 1, fork_server: false },
+      { jobs: 2, fork_server: false },
+      { jobs: 1, fork_server: true }
+    ].freeze
+    # Reproduced defect, deliberately not run until it is fixed: with
+    # `fork_server` and `jobs > 1` served children connect to the server's
+    # database, not to their slot's, so verdicts are wrong and unstable.
+    # See docs/backlog/2026-11-13-fork-server-worker-db-isolation.md.
+    KNOWN_BROKEN_MODE = { jobs: 2, fork_server: true }.freeze
+
+    def run!
+      Bundler.with_unbundled_env do
+        ensure_bundle!
+        verdicts = MODES.map { |mode| run_mode(mode) }
+        raise "Verdicts differ between modes for #{name}: #{verdicts.inspect}" unless verdicts.uniq.one?
+
+        announce_success
+      end
+    end
 
     private
 
-    def verify_run!(stdout, stderr, status)
-      return if status.exitstatus == 1 && killed_count.positive? && survivor_count.positive? && error_count.zero?
-
+    def run_mode(mode)
+      stdout, stderr, status = capture("bundle", "exec", "henitai", "run", "--config", write_config(mode))
       details = [stdout, stderr].reject(&:empty?).join("\n")
-      raise "Expected killed and surviving mutants and no errors for #{name}\n#{details}"
+      verify_mode!(mode, status, details)
+      verdicts
+    end
+
+    def verify_mode!(mode, status, details)
+      raise "Rails smoke failed in mode #{mode}\n#{details}" unless healthy_run?(status)
+      return unless mode[:fork_server] && details.include?("falling back")
+
+      raise "Fork server fell back in mode #{mode}\n#{details}"
+    end
+
+    def healthy_run?(status)
+      status.exitstatus == 1 && killed_count.positive? && survivor_count.positive? && error_count.zero?
+    end
+
+    def write_config(mode)
+      config = YAML.safe_load_file(File.join(root, ".henitai.yml"))
+      config["jobs"] = mode.fetch(:jobs)
+      config["mutation"] = { "fork_server" => mode.fetch(:fork_server) }
+      path = File.join(root, "reports", "smoke-mode.yml")
+      FileUtils.mkdir_p(File.dirname(path))
+      File.write(path, YAML.dump(config))
+      path
+    end
+
+    def verdicts
+      report.fetch("files").flat_map do |path, file|
+        file.fetch("mutants").map do |m|
+          [path, m.dig("location", "start", "line"), m.fetch("mutatorName"), m["replacement"], m.fetch("status")]
+        end
+      end.sort_by(&:to_s)
     end
 
     def error_count

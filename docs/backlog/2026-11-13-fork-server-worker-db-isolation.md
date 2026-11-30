@@ -15,7 +15,19 @@ the database of its own worker slot over a connection it opened itself — not
 to the database the server booted with, and never over a connection
 inherited from the server.
 
-## Suspected defect (code reading, not reproduced)
+## Reproduced 2026-11-30
+
+`spec/fixtures/integration_smoke/rails` (Rails 8.1, Minitest, SQLite) with
+`jobs: 2` and `fork_server: true`: the isolation probe fails in served
+children (`Expected /test_1\.sqlite3\z/ to match "db/test_0.sqlite3"`), so
+the probe test "kills" every mutant it runs with, and verdicts differ from
+run to run (three consecutive runs: the surviving `label` mutants flipped
+between Survived and Killed, and the StringLiteral survivor was Killed).
+`jobs: 1` with `fork_server`, and both modes without it, give identical
+verdicts. `rake smoke:integration:rails` therefore leaves this mode out
+(`RailsProject::KNOWN_BROKEN_MODE`); add it to `MODES` with the fix.
+
+## Suspected defect (code reading)
 
 - README ("Worker slots") tells users to isolate per slot in
   `database.yml`:
