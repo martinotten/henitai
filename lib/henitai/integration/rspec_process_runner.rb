@@ -1,6 +1,5 @@
 # frozen_string_literal: true
 
-require "fileutils"
 require_relative "child_bootstrap"
 
 module Henitai
@@ -60,22 +59,8 @@ module Henitai
     # suite itself while the fork server is active).
     ChildHandle = Struct.new(:pid, :log_paths, :timeout)
 
-    # Runs RSpec child and suite processes on behalf of the integration.
+    # Forks mutant child processes on behalf of both integrations.
     class RspecProcessRunner
-      def run_suite(integration, test_files, timeout:)
-        log_paths = integration.scenario_log_paths("baseline")
-        wait_result = nil
-        FileUtils.mkdir_p(File.dirname(log_paths[:stdout_path]))
-        pid = integration.spawn_suite_process(test_files, log_paths)
-        wait_result = integration.wait_with_timeout(pid, timeout)
-        integration.build_result(wait_result, log_paths)
-      ensure
-        if pid
-          integration.cleanup_process_group(pid) unless wait_result == :timeout
-          integration.reap_child(pid) if wait_result.nil?
-        end
-      end
-
       # Called from Integration::Rspec#spawn_mutant (and Minitest#spawn_mutant).
       # Forks a child, sets process group, activates the mutant, runs tests.
       # Returns a ChildHandle with the forked pid and log_paths.

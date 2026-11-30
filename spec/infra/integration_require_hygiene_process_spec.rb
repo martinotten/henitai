@@ -141,11 +141,11 @@ RSpec.describe "Integration require hygiene" do
     expect(required).to eq(
       %w[
         integration/base
+        integration/baseline_suite_run
         integration/minitest
         integration/mutant_run_support
         integration/rspec_child_runner
         integration/rspec_preload
-        integration/rspec_process_runner
         integration/rspec_test_selection
       ]
     )

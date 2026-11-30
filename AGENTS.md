@@ -206,8 +206,9 @@ coverage and is excluded from `includes` in `.henitai.yml`.
   `SlotScheduler` owns spawning, reaping, timeouts, draining, flaky retries
   and control jobs. `config.jobs` (default `1`) is only the slot count; there
   is no separate `jobs: 1` path. Every mutant runs in its own forked child;
-  forked processes provide the isolation. The synchronous wait in
-  `Integration::Base` serves the baseline suite only.
+  forked processes provide the isolation. Both adapters use
+  `Integration::BaselineSuiteRun` for baseline process orchestration and
+  `Integration::Base` for its synchronous wait and cleanup primitives.
 - Test selection is coverage first. The per-test coverage map
   (`henitai_per_test.json`) is the primary source of candidate tests: every
   integration test file that provably covers the mutant's lines is selected,

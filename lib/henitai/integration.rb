@@ -4,10 +4,10 @@
 # integration/ requires its own siblings and stdlib features, so adding one
 # does not have to touch this list.
 require_relative "integration/base"
+require_relative "integration/baseline_suite_run"
 require_relative "integration/mutant_run_support"
 require_relative "integration/rspec_child_runner"
 require_relative "integration/rspec_preload"
-require_relative "integration/rspec_process_runner"
 require_relative "integration/rspec_test_selection"
 
 module Henitai
@@ -44,6 +44,7 @@ module Henitai
 
     # RSpec integration adapter.
     class Rspec < Base
+      include BaselineSuiteRun
       include MutantRunSupport
       include RspecPreload
       include RspecTestSelection
@@ -52,10 +53,6 @@ module Henitai
 
       def per_test_coverage_supported?
         true
-      end
-
-      def run_suite(test_files, timeout: Configuration::DEFAULT_SUITE_TIMEOUT)
-        RspecProcessRunner.new.run_suite(self, test_files, timeout:)
       end
 
       def suite_command(test_files)
@@ -86,20 +83,6 @@ module Henitai
           status = runner.send(:run_specs, RSpec.world.ordered_example_groups)
           exit(status.is_a?(Integer) ? status : (status == true ? 0 : 1))
         RUBY
-      end
-
-      def spawn_suite_process(test_files, log_paths)
-        File.open(log_paths[:stdout_path], "w") do |stdout_file|
-          File.open(log_paths[:stderr_path], "w") do |stderr_file|
-            Process.spawn(
-              suite_process_env,
-              *suite_command(test_files),
-              out: stdout_file,
-              err: stderr_file,
-              pgroup: true
-            )
-          end
-        end
       end
 
       private
