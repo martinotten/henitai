@@ -45,6 +45,29 @@ gem install henitai
 
 **Requires Ruby 3.3.6+**
 
+### Supported versions
+
+Verified on Linux in GitHub Actions (see
+[ADR-17](docs/architecture/adr/ADR-17-version-support-lifecycle.md) for the
+lifecycle: a version is supported until its upstream end of life, then tested
+for one more year without a guarantee).
+
+| Ruby | Status | Verified in CI |
+|---|---|---|
+| 3.3 | supported | 3.3.6 |
+| 3.4 | supported | 3.4.12 |
+| 4.0 | supported | 4.0.2 |
+
+| Rails | Status | Verified in CI |
+|---|---|---|
+| 8.0 | grace (EOL 2026-11-07) | latest 8.0, Minitest, SQLite |
+| 8.1 | supported | latest 8.1, Minitest, SQLite |
+
+The Rails check runs a small application end to end in four execution modes
+(`jobs` 1 and 2, each with and without `fork_server`) and requires identical
+verdicts in all of them. RSpec (`rspec-rails`) and PostgreSQL are not yet part
+of that check.
+
 ## Quick start
 
 ```sh
@@ -212,6 +235,12 @@ any henitai-side hooks — for example a per-worker database:
 ```ruby
 database: "myapp_test_#{ENV.fetch('HENITAI_WORKER_SLOT', '0')}"
 ```
+
+In a Rails application with ActiveRecord this also holds with `fork_server`:
+each mutant process re-resolves `database.yml` with its own slot and opens a
+fresh connection before the tests run. Only the primary ActiveRecord
+connection is reset; databases attached through `connects_to`, and
+non-ActiveRecord resources such as Redis, are not.
 
 By default, Henitai keeps child test output out of the live terminal. Each
 baseline or mutant run writes captured stdout/stderr to `reports/mutation-logs/`
