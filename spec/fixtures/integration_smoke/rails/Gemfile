@@ -4,6 +4,7 @@ source "https://rubygems.org"
 
 gem "henitai", path: "../../../.."
 gem "minitest", "~> 5.25"
+gem "pg", "~> 1.5" if ENV["SMOKE_DATABASE"] == "postgresql"
 gem "rails", ENV.fetch("RAILS_VERSION", "~> 8.1.0")
 gem "rake", "~> 13.0"
 gem "rspec-rails", "~> 8.0"

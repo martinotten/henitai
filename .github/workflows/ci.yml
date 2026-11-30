@@ -49,12 +49,26 @@ jobs:
         run: bundle exec rake oracle:resume
 
   rails:
-    name: Rails ${{ matrix.rails }}
+    name: Rails ${{ matrix.rails }} / ${{ matrix.database }}
     runs-on: ubuntu-24.04
     strategy:
       fail-fast: false
       matrix:
         rails: ["~> 8.0.0", "~> 8.1.0"]
+        database: ["sqlite3", "postgresql"]
+
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_PASSWORD: postgres
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
 
     steps:
       - uses: actions/checkout@v4
@@ -69,6 +83,9 @@ jobs:
         run: bundle exec rake smoke:integration:rails
         env:
           RAILS_VERSION: ${{ matrix.rails }}
+          SMOKE_DATABASE: ${{ matrix.database }}
+          PGHOST: 127.0.0.1
+          PGPASSWORD: postgres
 
   mutation:
     name: Mutation Testing (incremental)
