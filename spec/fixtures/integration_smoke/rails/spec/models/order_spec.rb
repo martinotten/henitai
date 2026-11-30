@@ -29,6 +29,6 @@ RSpec.describe Order do
   it "uses the database of its worker slot" do
     slot = ENV.fetch("HENITAI_WORKER_SLOT", "0")
 
-    expect(ActiveRecord::Base.connection_db_config.database).to match(/test_#{slot}\.sqlite3\z/)
+    expect(ActiveRecord::Base.connection_db_config.database).to match(/test_#{slot}(\.sqlite3)?\z/)
   end
 end

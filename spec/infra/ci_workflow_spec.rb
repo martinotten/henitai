@@ -34,6 +34,10 @@ RSpec.describe "CI workflow" do
     expect(rails_job.fetch("strategy").fetch("matrix").fetch("rails")).to eq(["~> 8.0.0", "~> 8.1.0"])
   end
 
+  it "tests the rails smoke application on SQLite and PostgreSQL" do
+    expect(rails_job.fetch("strategy").fetch("matrix").fetch("database")).to eq(%w[sqlite3 postgresql])
+  end
+
   it "runs the rails smoke application in the rails job" do
     commands = rails_job.fetch("steps").filter_map { |step| step["run"] }
 

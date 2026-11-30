@@ -27,6 +27,6 @@ class OrderTest < ActiveSupport::TestCase
     slot = ENV.fetch("HENITAI_WORKER_SLOT", "0")
     database = ActiveRecord::Base.connection_db_config.database
 
-    assert_match(/test_#{slot}\.sqlite3\z/, database)
+    assert_match(/test_#{slot}(\.sqlite3)?\z/, database)
   end
 end

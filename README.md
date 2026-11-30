@@ -60,13 +60,13 @@ for one more year without a guarantee).
 
 | Rails | Status | Verified in CI |
 |---|---|---|
-| 8.0 | grace (EOL 2026-11-07) | latest 8.0, Minitest and RSpec, SQLite |
-| 8.1 | supported | latest 8.1, Minitest and RSpec, SQLite |
+| 8.0 | grace (EOL 2026-11-07) | latest 8.0, Minitest and RSpec, SQLite and PostgreSQL |
+| 8.1 | supported | latest 8.1, Minitest and RSpec, SQLite and PostgreSQL |
 
 The Rails check runs a small application end to end with both test frameworks
 (Minitest and `rspec-rails`) in four execution modes each (`jobs` 1 and 2,
 with and without `fork_server`) and requires identical verdicts in all eight
-runs. PostgreSQL is not yet part of that check.
+runs, on SQLite and on PostgreSQL.
 
 ## Quick start
 

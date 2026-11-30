@@ -1,5 +1,17 @@
-# One database file per henitai worker slot, evaluated when Rails boots.
+# One database per henitai worker slot, evaluated when Rails boots.
+<% slot = ENV.fetch("HENITAI_WORKER_SLOT", "0") %>
+<% if ENV["SMOKE_DATABASE"] == "postgresql" %>
+test:
+  adapter: postgresql
+  host: <%= ENV.fetch("PGHOST", "127.0.0.1") %>
+  port: <%= ENV.fetch("PGPORT", "5432") %>
+  username: <%= ENV.fetch("PGUSER", "postgres") %>
+  password: <%= ENV.fetch("PGPASSWORD", "") %>
+  gssencmode: disable # libpq crashes forked children on macOS otherwise
+  database: henitai_smoke_test_<%= slot %>
+<% else %>
 test:
   adapter: sqlite3
-  database: db/test_<%= ENV.fetch("HENITAI_WORKER_SLOT", "0") %>.sqlite3
+  database: db/test_<%= slot %>.sqlite3
   pool: 5
+<% end %>
