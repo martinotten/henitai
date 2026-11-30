@@ -193,11 +193,12 @@ module IntegrationSmoke
 
   # The Rails smoke application: DB-backed tests kill mutants of an
   # ActiveRecord model, one deliberate survivor remains, and no mutant ends in
-  # an error status. It runs in every execution mode (`jobs` x `fork_server`)
-  # and the verdicts must be identical across modes. The Rails version comes
+  # an error status. It runs with both test frameworks in every execution mode
+  # (`jobs` x `fork_server`) and the verdicts must be identical across all. The Rails version comes
   # from RAILS_VERSION.
   class RailsProject < Project
     ERROR_STATUSES = %w[CompileError RuntimeError Timeout].freeze
+    FRAMEWORKS = %w[minitest rspec].freeze
     MODES = [
       { jobs: 1, fork_server: false },
       { jobs: 2, fork_server: false },
@@ -208,7 +209,7 @@ module IntegrationSmoke
     def run!
       Bundler.with_unbundled_env do
         ensure_bundle!
-        verdicts = MODES.map { |mode| run_mode(mode) }
+        verdicts = FRAMEWORKS.product(MODES).map { |framework, mode| run_mode(mode.merge(framework:)) }
         raise "Verdicts differ between modes for #{name}: #{verdicts.inspect}" unless verdicts.uniq.one?
 
         announce_success
@@ -226,7 +227,7 @@ module IntegrationSmoke
 
     def verify_mode!(mode, status, details)
       raise "Rails smoke failed in mode #{mode}\n#{details}" unless healthy_run?(status)
-      return unless mode[:fork_server] && details.include?("falling back")
+      return unless mode[:fork_server] && details.include?("the fork server stopped")
 
       raise "Fork server fell back in mode #{mode}\n#{details}"
     end
@@ -237,6 +238,7 @@ module IntegrationSmoke
 
     def write_config(mode)
       config = YAML.safe_load_file(File.join(root, ".henitai.yml"))
+      config["integration"] = { "name" => mode.fetch(:framework) }
       config["jobs"] = mode.fetch(:jobs)
       config["mutation"] = { "fork_server" => mode.fetch(:fork_server) }
       path = File.join(root, "reports", "smoke-mode.yml")
