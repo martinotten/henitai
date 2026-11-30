@@ -201,13 +201,9 @@ module IntegrationSmoke
     MODES = [
       { jobs: 1, fork_server: false },
       { jobs: 2, fork_server: false },
-      { jobs: 1, fork_server: true }
+      { jobs: 1, fork_server: true },
+      { jobs: 2, fork_server: true }
     ].freeze
-    # Reproduced defect, deliberately not run until it is fixed: with
-    # `fork_server` and `jobs > 1` served children connect to the server's
-    # database, not to their slot's, so verdicts are wrong and unstable.
-    # See docs/backlog/2026-11-13-fork-server-worker-db-isolation.md.
-    KNOWN_BROKEN_MODE = { jobs: 2, fork_server: true }.freeze
 
     def run!
       Bundler.with_unbundled_env do

@@ -24,8 +24,12 @@ the probe test "kills" every mutant it runs with, and verdicts differ from
 run to run (three consecutive runs: the surviving `label` mutants flipped
 between Survived and Killed, and the StringLiteral survivor was Killed).
 `jobs: 1` with `fork_server`, and both modes without it, give identical
-verdicts. `rake smoke:integration:rails` therefore leaves this mode out
-(`RailsProject::KNOWN_BROKEN_MODE`); add it to `MODES` with the fix.
+verdicts. Fixed the same day for ActiveRecord: `ForkServer::Launcher` calls
+`Integration::SlotDatabaseReconnect` after the slot environment is applied
+and before the tests run; it re-resolves `database.yml` and replaces the
+inherited pool. `rake smoke:integration:rails` covers this mode. Still open:
+PostgreSQL, multi-database apps (`connects_to`), non-ActiveRecord resources,
+a user hook, and the README "Worker slots" guarantee (requirements 2–5).
 
 ## Suspected defect (code reading)
 
