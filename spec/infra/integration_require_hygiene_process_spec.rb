@@ -26,7 +26,9 @@ RSpec.describe "Integration require hygiene" do
 
   # ::Minitest is the gem's module, not Integration::Minitest; the reporters
   # name it and get it from the minitest gem.
-  def gem_constants = %w[Minitest].freeze
+  # ::ActiveRecord::Base is Rails' class, not Integration::Base; the slot
+  # database reconnect names it and gets it from the booted application.
+  def gem_constants = %w[Base Minitest].freeze
 
   def stdlib_constants
     %w[

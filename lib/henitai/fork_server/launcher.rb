@@ -1,5 +1,7 @@
 # frozen_string_literal: true
 
+require_relative "../integration/slot_database_reconnect"
+
 module Henitai
   module ForkServer
     # Forks one mutant process from the booted server. The process then does
@@ -7,11 +9,13 @@ module Henitai
     # setup, output capture, activation, the tests, the child report.
     class Launcher
       # @param mutants [Hash{String => Mutant}] the run's mutants by id
-      def initialize(integration:, mutants:, socket:, server_pid: Process.pid)
+      def initialize(integration:, mutants:, socket:, server_pid: Process.pid,
+                     reconnect: Integration::SlotDatabaseReconnect.new)
         @integration = integration
         @mutants = mutants
         @socket = socket
         @server_pid = server_pid
+        @reconnect = reconnect
       end
 
       # @param request [Hash] a `run` request
@@ -30,6 +34,7 @@ module Henitai
         @socket.close
         Integration::ChildBootstrap.after_fork!(parent_pid: @server_pid)
         env.each { |key, value| ENV[key] = value }
+        @reconnect.call
         ENV["HENITAI_MUTANT_ID"] = mutant.id
         Process.exit(@integration.run_in_child(mutant:, test_files:, log_paths:))
       end
