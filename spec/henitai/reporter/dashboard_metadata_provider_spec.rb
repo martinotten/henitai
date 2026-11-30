@@ -21,6 +21,14 @@ RSpec.describe Henitai::Reporter::DashboardMetadataProvider do
     end.new
   end
 
+  def missing_git_executor
+    Class.new do
+      def capture2(*)
+        raise Errno::ENOENT, "git"
+      end
+    end.new
+  end
+
   def provider(dashboard_config: {}, env: fake_env, git_executor: fake_git_executor)
     described_class.new(dashboard_config: dashboard_config, env: env, git_executor: git_executor)
   end
@@ -64,6 +72,10 @@ RSpec.describe Henitai::Reporter::DashboardMetadataProvider do
     it "returns nil when neither configuration nor git remote resolve" do
       expect(provider.project).to be_nil
     end
+
+    it "returns nil when the git executable is not installed" do
+      expect(provider(git_executor: missing_git_executor).project).to be_nil
+    end
   end
 
   describe "#version" do
@@ -93,6 +105,16 @@ RSpec.describe Henitai::Reporter::DashboardMetadataProvider do
 
     it "returns nil when no CI env vars or git branch resolve" do
       expect(provider.version).to be_nil
+    end
+
+    it "returns nil when git reports an empty branch name" do
+      executor = class_double(Open3, capture2: ["\n", Struct.new(:success?).new(true)])
+
+      expect(provider(git_executor: executor).version).to be_nil
+    end
+
+    it "returns nil when the git executable is not installed" do
+      expect(provider(git_executor: missing_git_executor).version).to be_nil
     end
   end
 
@@ -129,6 +151,14 @@ RSpec.describe Henitai::Reporter::DashboardMetadataProvider do
 
     it "returns nil for SSH git URLs without a path component" do
       expect(described_class.project_from_git_url("git@github.com")).to be_nil
+    end
+
+    it "returns a bare project slug unchanged" do
+      expect(described_class.project_from_git_url("acme/app.git")).to eq("acme/app")
+    end
+
+    it "returns nil for a malformed git URL instead of raising" do
+      expect(described_class.project_from_git_url("https://exa mple.com/acme/app.git")).to be_nil
     end
   end
 end

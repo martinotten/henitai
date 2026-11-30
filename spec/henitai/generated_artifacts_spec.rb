@@ -50,6 +50,22 @@ RSpec.describe Henitai::GeneratedArtifacts do
       end
     end
 
+    it "recognizes a mutation-logs directory holding only the baseline logs" do
+      Dir.mktmpdir do |base|
+        expect(described_class.generated_dir?(dir_with("mutation-logs", %w[baseline.log], base))).to be(true)
+      end
+    end
+
+    it "recognizes a mutation-coverage directory by per-mutant entries" do
+      Dir.mktmpdir do |base|
+        expect(described_class.generated_dir?(dir_with("mutation-coverage", %w[mutant-1.json], base))).to be(true)
+      end
+    end
+
+    it "treats an unreadable mutation-logs directory as evidence-free" do
+      expect(described_class.generated_dir?("/nonexistent/mutation-logs")).to be(false)
+    end
+
     it "treats an empty mutation-logs directory as evidence-free" do
       Dir.mktmpdir do |base|
         expect(described_class.generated_dir?(dir_with("mutation-logs", [], base))).to be(false)

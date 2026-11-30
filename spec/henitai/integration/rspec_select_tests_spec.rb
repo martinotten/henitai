@@ -5,6 +5,30 @@ require "spec_helper"
 require "tmpdir"
 
 RSpec.describe Henitai::Integration::Rspec do
+  def write_files(base, files)
+    files.each do |path, content|
+      full = File.join(base, path)
+      FileUtils.mkdir_p(File.dirname(full))
+      File.write(full, content)
+    end
+  end
+
+  def subject_for(source_file)
+    Henitai::Subject.new(
+      namespace: "Sample::Thing",
+      method_name: "value",
+      method_type: :instance,
+      source_location: { file: source_file, range: nil }
+    )
+  end
+
+  def sample_project_files
+    {
+      "lib/sample.rb" => "class Sample::Thing; end\n",
+      "spec/models/sample_spec.rb" => "RSpec.describe Sample::Thing do\nend\n"
+    }
+  end
+
   it "selects spec files whose descriptions mention the subject" do
     Dir.mktmpdir do |dir|
       FileUtils.mkdir_p(File.join(dir, "spec/models"))
@@ -218,6 +242,129 @@ RSpec.describe Henitai::Integration::Rspec do
       end
     ensure
       $LOAD_PATH.replace(original_load_path)
+    end
+  end
+
+  it "follows a plain require that names the source only inside the required file" do
+    Dir.mktmpdir do |dir|
+      helper = <<~RUBY
+        require_relative "../lib/sample"
+      RUBY
+      widget_spec = <<~RUBY
+        require "widget_helper"
+
+        RSpec.describe Widget do
+        end
+      RUBY
+      write_files(dir,
+                  "lib/sample.rb" => "class Sample::Thing; end\n",
+                  "load_path_helpers/widget_helper.rb" => helper,
+                  "spec/models/widget_spec.rb" => widget_spec,
+                  "spec/models/other_spec.rb" => "RSpec.describe Other do\nend\n")
+
+      Dir.chdir(dir) do
+        original_load_path = $LOAD_PATH.dup
+        $LOAD_PATH.unshift(File.join(dir, "load_path_helpers"))
+
+        expect(described_class.new.select_tests(subject_for(File.join(dir, "lib/sample.rb"))))
+          .to eq(["spec/models/widget_spec.rb"])
+      ensure
+        $LOAD_PATH.replace(original_load_path)
+      end
+    end
+  end
+
+  it "leaves spec files named by an .rspec exclude pattern out of the selection" do
+    Dir.mktmpdir do |dir|
+      write_files(dir, sample_project_files.merge(
+                         ".rspec" => "--exclude-pattern spec/fixtures/**/*_spec.rb\n",
+                         "spec/fixtures/sample_spec.rb" => "RSpec.describe Sample::Thing do\nend\n"
+                       ))
+
+      Dir.chdir(dir) do
+        expect(described_class.new.select_tests(subject_for(File.join(dir, "lib/sample.rb"))))
+          .to eq(["spec/models/sample_spec.rb"])
+      end
+    end
+  end
+
+  it "leaves spec files named by an .rspec exclude pattern out of the test files" do
+    Dir.mktmpdir do |dir|
+      write_files(dir, sample_project_files.merge(
+                         ".rspec" => "--exclude-pattern spec/fixtures/**/*_spec.rb\n",
+                         "spec/fixtures/sample_spec.rb" => "RSpec.describe Sample::Thing do\nend\n"
+                       ))
+
+      Dir.chdir(dir) do
+        expect(described_class.new.test_files).to eq(["spec/models/sample_spec.rb"])
+      end
+    end
+  end
+
+  it "ignores .rspec directives that are not exclude patterns" do
+    Dir.mktmpdir do |dir|
+      write_files(dir, sample_project_files.merge(
+                         ".rspec" => "--require spec_helper\n--format documentation\n"
+                       ))
+
+      Dir.chdir(dir) do
+        expect(described_class.new.test_files).to eq(["spec/models/sample_spec.rb"])
+      end
+    end
+  end
+
+  # KNOWN BUG — reported, deliberately not fixed here. RSpec shell-splits
+  # every .rspec line (RSpec::Core::ConfigurationOptions#args_from_options_file)
+  # and turns comma-separated patterns into a brace glob
+  # (Configuration#file_glob_from), so `--exclude-pattern "spec/fixtures/**/*_spec.rb"`
+  # is valid there. #rspec_exclude_patterns keeps the quotes and the commas
+  # inside one literal glob, Dir.glob then matches nothing, and the exclusion
+  # is silently lost: henitai selects spec files RSpec never runs, which can
+  # turn an excluded failing spec into a false kill. Pending so the suite stays
+  # green; it turns red as soon as the parser matches RSpec's value handling.
+  it "honours a quoted .rspec exclude pattern the way RSpec does" do
+    pending "rspec_exclude_patterns does not shell-split .rspec values"
+
+    Dir.mktmpdir do |dir|
+      write_files(dir, sample_project_files.merge(
+                         ".rspec" => "--exclude-pattern \"spec/fixtures/**/*_spec.rb\"\n",
+                         "spec/fixtures/sample_spec.rb" => "RSpec.describe Sample::Thing do\nend\n"
+                       ))
+
+      Dir.chdir(dir) do
+        expect(described_class.new.test_files).to eq(["spec/models/sample_spec.rb"])
+      end
+    end
+  end
+
+  it "keeps the readable matches when a candidate spec file cannot be read" do
+    Dir.mktmpdir do |dir|
+      write_files(dir, sample_project_files.merge(
+                         "spec/models/broken_spec.rb" => "RSpec.describe Broken do\nend\n"
+                       ))
+      allow(File).to receive(:read).and_call_original
+      allow(File).to receive(:read).with("spec/models/broken_spec.rb").and_raise(Errno::EACCES)
+
+      Dir.chdir(dir) do
+        expect(described_class.new.select_tests(subject_for(File.join(dir, "lib/sample.rb"))))
+          .to eq(["spec/models/sample_spec.rb"])
+      end
+    end
+  end
+
+  it "falls back to every spec file when a candidate cannot be read while scanning requires" do
+    Dir.mktmpdir do |dir|
+      write_files(dir,
+                  "lib/sample.rb" => "class Sample::Thing; end\n",
+                  "spec/models/alpha_spec.rb" => "RSpec.describe Alpha do\nend\n",
+                  "spec/models/broken_spec.rb" => "RSpec.describe Broken do\nend\n")
+      allow(File).to receive(:read).and_call_original
+      allow(File).to receive(:read).with("spec/models/broken_spec.rb").and_raise(Errno::EACCES)
+
+      Dir.chdir(dir) do
+        expect(described_class.new.select_tests(subject_for(File.join(dir, "lib/sample.rb"))))
+          .to match_array(%w[spec/models/alpha_spec.rb spec/models/broken_spec.rb])
+      end
     end
   end
 end
