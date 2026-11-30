@@ -191,6 +191,60 @@ RSpec.describe Henitai::CLI do
     end
   end
 
+  describe "run option parsing" do
+    it "passes the --since reference to the runner" do
+      Dir.mktmpdir do |dir|
+        config_path = write_configuration(dir)
+        captured_since = :not_set
+        runner = build_runner(result: instance_double(Henitai::Result, mutation_score: 100, partial_rerun?: false))
+        allow(Henitai::Runner).to receive(:new) do |**kwargs|
+          captured_since = kwargs[:since]
+          runner
+        end
+
+        cli = described_class.new(["run", "--config", config_path, "--since", "origin/main"])
+        cli.define_singleton_method(:exit) { |_status = nil| nil }
+        cli.run
+
+        expect(captured_since).to eq("origin/main")
+      end
+    end
+
+    it "applies a fractional --timeout-multiplier to the configuration" do
+      Dir.mktmpdir do |dir|
+        config_path = write_configuration(dir)
+        captured_config = nil
+        runner = build_runner(result: instance_double(Henitai::Result, mutation_score: 100, partial_rerun?: false))
+        allow(Henitai::Runner).to receive(:new) do |config:, **_kwargs|
+          captured_config = config
+          runner
+        end
+
+        cli = described_class.new(["run", "--config", config_path, "--timeout-multiplier", "2.5"])
+        cli.define_singleton_method(:exit) { |_status = nil| nil }
+        cli.run
+
+        expect(captured_config.timeout_multiplier).to eq(2.5)
+      end
+    end
+
+    it "reports a non-numeric --timeout-multiplier as a framework error" do
+      cli = described_class.new(["run", "--timeout-multiplier", "fast"])
+      exit_status = nil
+      cli.define_singleton_method(:exit) { |status = nil| exit_status = status }
+      allow(cli).to receive(:warn)
+
+      cli.run
+
+      aggregate_failures do
+        expect(exit_status).to eq(2)
+        expect(cli).to have_received(:warn).with(
+          /OptionParser::InvalidArgument: invalid argument: --timeout-multiplier fast/
+        )
+      end
+    end
+  end
+
   it "prints the version string" do
     expect { described_class.new(["version"]).run }.to output(
       "#{Henitai::VERSION}\n"
@@ -953,6 +1007,54 @@ RSpec.describe Henitai::CLI do
         }
       )
     end
+  end
+
+  # The overrides are merged into the file's config, so the empty `mutation`
+  # hash the CLI always sends (no mutation flag given) must leave the file's
+  # mutation block untouched instead of resetting it to the defaults.
+  it "keeps the config file's mutation block when no mutation flag overrides it", :aggregate_failures do
+    Dir.mktmpdir do |dir|
+      config_path = File.join(dir, ".henitai.yml")
+      File.write(config_path, <<~YAML)
+        integration:
+          name: rspec
+        mutation:
+          timeout: 45
+          timeout_multiplier: 4.0
+      YAML
+      captured_config = nil
+      runner = build_runner(result: instance_double(Henitai::Result, mutation_score: 100, partial_rerun?: false))
+
+      allow(Henitai::Runner).to receive(:new) do |config:, **_kwargs|
+        captured_config = config
+        runner
+      end
+
+      cli = described_class.new(["run", "--config", config_path, "--jobs", "3"])
+      cli.define_singleton_method(:exit) { |_status = nil| nil }
+      cli.run
+
+      expect(captured_config.timeout).to eq(45)
+      expect(captured_config.timeout_multiplier).to eq(4.0)
+    end
+  end
+
+  it "reads the project configuration file when --config is omitted" do
+    captured_path = nil
+    config = instance_double(Henitai::Configuration, thresholds: { low: 60 })
+    runner = build_runner(result: instance_double(Henitai::Result, mutation_score: 100, partial_rerun?: false))
+
+    allow(Henitai::Configuration).to receive(:load) do |**kwargs|
+      captured_path = kwargs[:path]
+      config
+    end
+    allow(Henitai::Runner).to receive(:new).and_return(runner)
+
+    cli = described_class.new(["run"])
+    cli.define_singleton_method(:exit) { |_status = nil| nil }
+    cli.run
+
+    expect(captured_path).to eq(".henitai.yml")
   end
 
   # init writes to the PATH argument, so each example passes an explicit path
