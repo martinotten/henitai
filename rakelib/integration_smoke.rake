@@ -189,10 +189,31 @@ module IntegrationSmoke
     end
   end
 
+  # The Rails smoke application: DB-backed tests kill mutants of an
+  # ActiveRecord model, one deliberate survivor remains, and no mutant ends in
+  # an error status. The Rails version comes from RAILS_VERSION.
+  class RailsProject < Project
+    ERROR_STATUSES = %w[CompileError RuntimeError Timeout].freeze
+
+    private
+
+    def verify_run!(stdout, stderr, status)
+      return if status.exitstatus == 1 && killed_count.positive? && survivor_count.positive? && error_count.zero?
+
+      details = [stdout, stderr].reject(&:empty?).join("\n")
+      raise "Expected killed and surviving mutants and no errors for #{name}\n#{details}"
+    end
+
+    def error_count
+      ERROR_STATUSES.sum { |status| status_count(status) }
+    end
+  end
+
   unless const_defined?(:PROJECT_ROOTS, false)
     PROJECT_ROOTS = {
       rspec: File.expand_path(File.join(__dir__, "..", "spec", "fixtures", "integration_smoke", "rspec")),
-      minitest: File.expand_path(File.join(__dir__, "..", "spec", "fixtures", "integration_smoke", "minitest"))
+      minitest: File.expand_path(File.join(__dir__, "..", "spec", "fixtures", "integration_smoke", "minitest")),
+      rails: File.expand_path(File.join(__dir__, "..", "spec", "fixtures", "integration_smoke", "rails"))
     }.freeze
   end
 end
@@ -214,6 +235,11 @@ namespace :smoke do
     desc "Run the Minitest integration smoke project"
     task :minitest do
       IntegrationSmoke::Project.new("minitest", root: IntegrationSmoke::PROJECT_ROOTS[:minitest]).run!
+    end
+
+    desc "Run the Rails (Minitest, SQLite) smoke application; RAILS_VERSION selects the Rails version"
+    task :rails do
+      IntegrationSmoke::RailsProject.new("rails", root: IntegrationSmoke::PROJECT_ROOTS[:rails]).run!
     end
 
     desc "Run both integration smoke projects"
