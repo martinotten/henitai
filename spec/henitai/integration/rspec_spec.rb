@@ -280,7 +280,7 @@ RSpec.describe Henitai::Integration::Rspec do
     stub_ordered_exit(order)
     stub_ordered_fork(order, child_pid)
     stub_ordered_activation(order)
-    stub_ordered_rspec(order, integration: integration)
+    stub_ordered_rspec(order)
     stub_ordered_wait(integration, order)
   end
 
@@ -337,12 +337,14 @@ RSpec.describe Henitai::Integration::Rspec do
     end
   end
 
-  def stub_ordered_rspec(order, integration:)
-    allow(integration).to receive(:run_tests) do |test_files, &after_load|
-      order << [:load, test_files]
+  def stub_ordered_rspec(order)
+    runner = instance_double(Henitai::Integration::RspecChildRunner)
+    allow(Henitai::Integration::RspecChildRunner).to receive(:new).and_return(runner)
+    allow(runner).to receive(:run) do |test_files, outcomes, &after_load|
+      order << [:load, test_files, outcomes.class]
       after_load.call
       order << [:run, test_files]
-      0
+      1
     end
   end
 
@@ -996,10 +998,10 @@ RSpec.describe Henitai::Integration::Rspec do
       expect(order).to eq(
         [
           :fork,
-          [:load, ["spec/bar_spec.rb"]],
+          [:load, ["spec/bar_spec.rb"], Henitai::TestFileOutcomes],
           :activate,
           [:run, ["spec/bar_spec.rb"]],
-          [:exit, 0],
+          [:exit, 1],
           [:wait, 9876, 2.0]
         ]
       )

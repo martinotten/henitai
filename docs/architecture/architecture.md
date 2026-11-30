@@ -609,11 +609,13 @@ Consequences:
   `Minitest::Benchmark`) and for parallelized Minitest runs
   (`parallelize_me!`, Rails `parallelize`).
 
-The baseline suite child is spawned, not forked, so it reaches the same
-property through `Process.spawn(..., pgroup: true)` instead of `setpgid`. Both
-integrations set it: parent-side cleanup signals the group, and a group that
-was never created turns that signal into an `ESRCH` no-op, leaving a suite the
-parent has already timed out running to completion.
+Both integrations use `Integration::BaselineSuiteRun` for baseline log setup,
+process spawning, and the wait/result/cleanup sequence. The adapters supply
+their own suite command and environment; `Integration::Base` owns the
+synchronous wait, timeout handling, and process-group cleanup primitives.
+The baseline child is spawned with `pgroup: true` rather than forked. Without
+a process group, signalling the group would fail with `ESRCH` and could leave
+the timed-out suite running.
 
 The watchdog's predicate has two arms. A changed `Process.ppid` is definitive
 (reparenting cannot be faked by pid reuse) but stays equal while the parent
