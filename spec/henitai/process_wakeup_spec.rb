@@ -30,6 +30,24 @@ RSpec.describe Henitai::ProcessWakeup do
         expect(wakeup.wait(0)).to be_nil
       end
     end
+
+    it "returns nil instead of raising when the wait is interrupted" do
+      with_wakeup do |wakeup|
+        allow(IO).to receive(:select).and_raise(Errno::EINTR)
+
+        expect(wakeup.wait(1)).to be_nil
+      end
+    end
+  end
+
+  describe "#signal" do
+    it "does not raise when the pipe has already been closed" do
+      with_wakeup do |wakeup|
+        wakeup.close
+
+        expect { wakeup.signal }.not_to raise_error
+      end
+    end
   end
 
   describe "#watch" do

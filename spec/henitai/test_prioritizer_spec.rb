@@ -45,6 +45,13 @@ RSpec.describe Henitai::TestPrioritizer do
     )
   end
 
+  it "coerces a numeric string kill count instead of failing the sort" do
+    tests = %w[spec/a_spec.rb spec/b_spec.rb]
+    history = { "spec/b_spec.rb" => "5" }
+
+    expect(described_class.new.sort(tests, nil, history)).to eq(%w[spec/b_spec.rb spec/a_spec.rb])
+  end
+
   describe "runtime tiebreaker" do
     def timing_source_for(durations)
       -> { durations }
@@ -121,6 +128,23 @@ RSpec.describe Henitai::TestPrioritizer do
     expect(described_class.new.sort(tests, nil, history)).to eq(
       tests.values_at(1, 0, 2)
     )
+  end
+
+  describe "unusable test paths" do
+    it "still ranks the other tests when one path cannot be expanded" do
+      tests = ["~no-such-user-henitai/spec/a_spec.rb", "spec/b_spec.rb"]
+      history = { "spec/b_spec.rb" => 5 }
+
+      expect(described_class.new.sort(tests, nil, history)).to eq(tests.reverse)
+    end
+
+    it "falls back to the inventory order when the working directory is gone" do
+      tests = %w[spec/a_spec.rb spec/b_spec.rb].map { |path| File.expand_path(path) }
+      history = { "spec/b_spec.rb" => 5, "spec/a_spec.rb" => 1 }
+      allow(Pathname).to receive(:pwd).and_raise(Errno::ENOENT)
+
+      expect(described_class.new.sort(tests, nil, history)).to eq(tests)
+    end
   end
 
   describe "hung test files" do
