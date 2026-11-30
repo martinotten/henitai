@@ -28,5 +28,11 @@ RSpec.describe "Integration smoke projects" do
 
     expect(status.success?).to be(true), [stdout, stderr].reject(&:empty?).join("\n")
   end
+
+  it "runs the rails smoke application through rake" do
+    stdout, stderr, status = run_task("smoke:integration:rails")
+
+    expect(status.success?).to be(true), [stdout, stderr].reject(&:empty?).join("\n")
+  end
 end
 # rubocop:enable RSpec/DescribeClass

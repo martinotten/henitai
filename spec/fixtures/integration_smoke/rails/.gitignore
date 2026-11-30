@@ -1,0 +1,5 @@
+Gemfile.lock
+reports/
+db/*.sqlite3*
+log/
+tmp/

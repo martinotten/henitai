@@ -25,6 +25,21 @@ RSpec.describe "CI workflow" do
     )
   end
 
+  def rails_job
+    YAML.safe_load_file(File.expand_path("../../.github/workflows/ci.yml", __dir__))
+        .fetch("jobs").fetch("rails")
+  end
+
+  it "tests every supported Rails minor" do
+    expect(rails_job.fetch("strategy").fetch("matrix").fetch("rails")).to eq(["~> 8.0.0", "~> 8.1.0"])
+  end
+
+  it "runs the rails smoke application in the rails job" do
+    commands = rails_job.fetch("steps").filter_map { |step| step["run"] }
+
+    expect(commands).to include("bundle exec rake smoke:integration:rails")
+  end
+
   it "uses a fixed Ubuntu image for every job" do
     workflow = YAML.safe_load_file(
       File.expand_path("../../.github/workflows/ci.yml", __dir__)

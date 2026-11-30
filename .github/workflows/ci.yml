@@ -48,6 +48,28 @@ jobs:
       - name: Check that interrupted runs resume to fresh-run verdicts
         run: bundle exec rake oracle:resume
 
+  rails:
+    name: Rails ${{ matrix.rails }}
+    runs-on: ubuntu-24.04
+    strategy:
+      fail-fast: false
+      matrix:
+        rails: ["~> 8.0.0", "~> 8.1.0"]
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up Ruby
+        uses: ruby/setup-ruby@v1
+        with:
+          ruby-version: "4.0.2"
+          bundler-cache: true
+
+      - name: Run the Rails smoke application
+        run: bundle exec rake smoke:integration:rails
+        env:
+          RAILS_VERSION: ${{ matrix.rails }}
+
   mutation:
     name: Mutation Testing (incremental)
     runs-on: ubuntu-24.04
