@@ -35,6 +35,12 @@ RSpec.describe "Supported Ruby version" do
     expect(rubocop_target_ruby_version).to eq(minimum_ruby_version.segments.first(2).join("."))
   end
 
+  it "runs every supported Ruby minor in the CI test matrix" do
+    minors = ci_matrix_ruby_versions.map { |version| version.split(".").first(2).join(".") }
+
+    expect(minors).to include("3.3", "3.4", "4.0")
+  end
+
   it "runs the minimum supported Ruby in the CI test matrix" do
     expect(ci_matrix_ruby_versions).to include(minimum_ruby_version.to_s)
   end
