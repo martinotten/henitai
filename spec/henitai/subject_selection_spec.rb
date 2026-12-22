@@ -75,6 +75,42 @@ RSpec.describe Henitai::SubjectSelection do
     end
   end
 
+  describe "hint at nested namespaces" do
+    def hints_for(expression, *subjects)
+      resolved = subjects.map { |subject| build_subject(subject) }
+      hints = []
+      described_class.new(
+        subject_resolver: build_resolver(resolved:, patterns: { expression => [] }),
+        patterns: [build_pattern(expression)], warner: ->(message) { hints << message }
+      ).resolve(["lib/foo.rb"])
+      hints
+    end
+
+    it "counts the namespaces an exact pattern leaves out" do
+      hints = hints_for("Foo", "Foo#a", "Foo::Bar#b", "Foo::Bar#c", "Foo::Bar::Baz#d", "FooBar#e")
+
+      expect(hints).to eq(["henitai: Foo matches only Foo itself; " \
+                           "use 'Foo*' to include the classes and modules below it (2)"])
+    end
+
+    it "stays silent when nothing is nested" do
+      expect(hints_for("Foo", "Foo#a", "FooBar#e")).to be_empty
+    end
+
+    it "stays silent for wildcard and method patterns" do
+      expect(hints_for("Foo*", "Foo::Bar#b") + hints_for("Foo#a", "Foo::Bar#b")).to be_empty
+    end
+
+    it "prints the hint to stderr by default" do
+      selection = described_class.new(
+        subject_resolver: build_resolver(resolved: [build_subject("Foo::Bar#b")], patterns: { "Foo" => [] }),
+        patterns: [build_pattern("Foo")]
+      )
+
+      expect { selection.resolve(["lib/foo.rb"]) }.to output(/Foo matches only Foo itself/).to_stderr
+    end
+  end
+
   describe "#unique" do
     subject(:selection) { described_class.new(subject_resolver: build_resolver(resolved: []), patterns: []) }
 

@@ -6,8 +6,8 @@ module Henitai
   # Subjects are expressed using a compact syntax:
   #   Foo::Bar#instance_method    — specific instance method
   #   Foo::Bar.class_method       — specific class method
-  #   Foo::Bar*                   — all methods on Foo::Bar
-  #   Foo*                        — all methods in the Foo namespace
+  #   Foo::Bar                    — all methods on Foo::Bar itself
+  #   Foo::Bar*                   — all methods on Foo::Bar and everything below it
   #
   # The Subject is resolved from the AST before mutation begins.
   # Test selection uses longest-prefix matching against example group
@@ -22,7 +22,7 @@ module Henitai
     end
 
     # @param namespace   [String]  fully-qualified module/class name
-    # @param method_name [String]  method name (nil for wildcard subjects)
+    # @param method_name [String]  method name (nil for namespace subjects)
     # @param method_type [Symbol]  :instance or :class
     # @param source_location [Hash] file/range metadata for the subject source
     # @param lexical_scope [Array<String>, nil] the openers of the modules and
@@ -40,6 +40,7 @@ module Henitai
         @namespace   = namespace
         @method_name = method_name
         @method_type = method_type
+        @recursive = method_name.nil?
       end
       @source_file  = source_location&.fetch(:file, nil)
       @source_range = source_location&.fetch(:range, nil)
@@ -50,12 +51,23 @@ module Henitai
 
     # Full addressable expression, e.g. "Foo::Bar#method"
     def expression
+      return "#{@namespace}#{'*' if @recursive}" if @method_name.nil?
+
       sep = @method_type == :class ? "." : "#"
-      @method_name ? "#{@namespace}#{sep}#{@method_name}" : "#{@namespace}*"
+      "#{@namespace}#{sep}#{@method_name}"
     end
 
+    # "Foo*": Foo and every namespace below it.
     def wildcard?
-      @method_name.nil?
+      @recursive
+    end
+
+    # Whether this subject, used as a pattern, selects +other+.
+    def selects?(other)
+      return expression == other.expression unless @method_name.nil?
+      return false unless other.namespace
+
+      other.namespace == @namespace || (wildcard? && other.namespace.start_with?("#{@namespace}::"))
     end
 
     private
@@ -65,9 +77,10 @@ module Henitai
         @namespace   = m[1]
         @method_type = m[2] == "." ? :class : :instance
         @method_name = m[3]
+        @recursive   = false
       else
-        # Wildcard: "Foo*" or "Foo::Bar*"
         @namespace   = expr.delete_suffix("*")
+        @recursive   = expr.end_with?("*")
         @method_name = nil
         @method_type = :instance
       end

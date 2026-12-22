@@ -7,6 +7,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+
+- **Breaking:** a subject pattern without `*` matches only that class or module.
+  `henitai run Billing` no longer includes `Billing::Tax`; use `'Billing*'` for
+  that. Henitai prints a hint when a pattern leaves out nested namespaces. A
+  module without methods of its own now selects nothing, and such a run exits
+  `0`, so check the patterns in your CI scripts.
+
 ### Fixed
 
 - Reading `mutation-history.sqlite3` while a run is in progress no longer stops
