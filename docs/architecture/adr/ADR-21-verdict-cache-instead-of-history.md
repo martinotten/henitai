@@ -133,7 +133,8 @@ input_sets  input_set_id, path, kind (see below), content_hash
             PK (input_set_id, path, kind)
 ```
 
-`kind` is `test`, `reached` or `load_time`. The `load_time` rows are the stored
+`kind` is `test`, `reached` or `load_time`. Helpers that a test file loads are
+stored as `test`, unless the reuse context already covers them. The `load_time` rows are the stored
 set of defining files that section 2 compares with the live one; their hash
 covers load-time code only.
 
@@ -153,7 +154,8 @@ happens on doubt". `--force` bypasses reuse.
   `const_get`, a class that reopens another library's class, or a Rails
   association such as `has_many :orders`. For Rails, symbols and strings that
   camelize to a known class count as names too. A file that defines no constant
-  of its own, such as an initializer, joins the reuse context.
+  of its own, such as an initializer, joins the reuse context. Test files do
+  not, although most define no constant; the `test` rows cover them.
 - **Files that are not Ruby:** templates, YAML, locales, the database schema.
   Follow-up: let users add their own dependency globs.
 - Test order, environment variables and time, as in ADR-11.

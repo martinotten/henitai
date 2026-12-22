@@ -69,16 +69,16 @@ baseline:
   `reports/` is not committed, so CI would have nothing to compare with. As a
   committed file, accepting a worse result is visible in review.
 - It holds one **limit per scope**: one for the repository, one for each file
-  and one for each configured module, plus the operator set and henitai
-  version. A limit consists of the counts detected, undetected and timeout.
+  and one for each configured module, plus the operator set, henitai
+  version and `coverage_criteria`. A limit consists of the counts detected, undetected and timeout.
   Module and repository limits are entries of their own, not sums of file
   limits: files are updated separately, so a sum could describe a state that
   never existed and fail the very run that wrote it.
 - *Undetected* is `survived + no_coverage + compile_error`. A mutant henitai
   could not run is not evidence of a good test. Without this, survivors that
-  turn into compile errors would look like an improvement. *Detection rate* is
-  `detected / (detected + undetected)`, with the detected statuses of
-  `coverage_criteria`.
+  turn into compile errors would look like an improvement. For the same reason,
+  a status switched off in `coverage_criteria` counts as undetected.
+  *Detection rate* is `detected / (detected + undetected)`.
 - A scope (repository, file or module) fails only when its detection rate
   falls **and** its undetected count rises. Either one alone gives false
   alarms: deleting well-tested code lowers the rate, and adding mostly tested
@@ -88,15 +88,19 @@ baseline:
   `NoCoverage`, so one kill and 99 uncovered mutants would score 100 %. A new
   file can pass this and still fail the run, if it pulls the repository or a
   module below its limit.
-- A module without a limit, newly configured, passes and gets one.
+- A module without a limit, newly configured, passes and gets one. CI does not
+  write the file, so every run prints the scopes that have no limit yet.
+- Without a baseline file, a full local run creates it. In CI a missing file is
+  a configuration error, or the check would pass without checking anything.
+- A file without scoreable mutants is treated like a deleted one.
 - **Scoped runs such as `--since` check files only**, namely those they mutated
   completely (`completeFiles`). Modules and the repository need results for
   every file, so only an authoritative run checks them; the output says so.
   Even for files a scoped run sees only what it ran: if a change in one file
   weakens the tests of an unchanged file, only a full run notices. Run one
   regularly, for example nightly.
-- Sampled runs, or a baseline with another operator set or henitai version,
-  abort with a clear message instead of comparing unlike numbers.
+- Sampled runs, or a baseline with another operator set, henitai version or
+  `coverage_criteria`, abort with a clear message instead of comparing unlike numbers.
 - A failing check exits `1` and names each scope with old and new numbers.
 
 ### 4. Update the baseline on improvement
@@ -117,6 +121,12 @@ new limit:
   load, and a slow machine must not set a limit that a fast one cannot meet.
   Timeouts beyond the number in the limit are therefore counted as undetected,
   both when deciding whether a scope improved and in the limit written.
+  - The limit stores the smaller of the old and new number of timeouts, so
+    repeating a run changes nothing.
+  - A run that passes lowers this number even if nothing else improved. An
+    unused allowance would otherwise let later timeouts pass as kills.
+  - A first limit, and one written by `henitai baseline`, takes the timeouts as
+    measured.
 - **Invariant:** a run that updates the baseline passes against the new one
   with the same result. The implementation covers this with a property test.
 - **CI never writes the file** (`CI` is set). It would be lost with the
