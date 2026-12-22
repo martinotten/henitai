@@ -29,7 +29,8 @@ metrics  recorded_at, git_sha, path, namespace,
 ```
 
 Counts are stored, not percentages, so they can be added up for a file, a
-namespace, a directory or the repository. The operator set and henitai version
+namespace, a directory or the repository. A file or namespace that no longer
+exists gets a final row of zeros, or the totals would count it forever. The operator set and henitai version
 are stored per run, because changing either breaks comparability.
 
 ### 2. Show the trend
@@ -55,7 +56,9 @@ baseline:
 
 - **Modules** are namespace expressions or, with the prefix `source:`, file
   globs. This is the syntax of the mutant gem's `subjects` setting, so it is
-  familiar to Ruby users. Namespaces are the recommended form; globs cover
+  familiar to Ruby users. The meaning of `source:` differs slightly: mutant
+  selects the top-level constants defined in the matching files, henitai the
+  files themselves. Namespaces are the recommended form; globs cover
   directories that are not a namespace, such as `app/services` in Rails.
   Expressions are matched by the code that already handles `henitai run
   'Billing*'`, not by a second parser. A module that matches nothing is a
@@ -64,8 +67,14 @@ baseline:
 - The baseline is a **committed file**. It cannot come from the database:
   `reports/` is not committed, so CI would have nothing to compare with. As a
   committed file, accepting a worse result is visible in review.
-- *Undetected* is `survived + no_coverage`. *Detection rate* is `detected /
-  (detected + undetected)`, with the detected statuses of `coverage_criteria`.
+- It holds the same rows as `metrics`, one per file and namespace, plus the
+  operator set and henitai version. Limits for modules and the repository are
+  not stored; they are the sums of these rows.
+- *Undetected* is `survived + no_coverage + compile_error`. A mutant henitai
+  could not run is not evidence of a good test. Without this, survivors that
+  turn into compile errors would look like an improvement. *Detection rate* is
+  `detected / (detected + undetected)`, with the detected statuses of
+  `coverage_criteria`.
 - A scope (repository, file or module) fails only when its detection rate
   falls **and** its undetected count rises. Either one alone gives false
   alarms: deleting well-tested code lowers the rate, and adding mostly tested
@@ -75,7 +84,9 @@ baseline:
 - Scoped runs such as `--since` replace the baseline rows of the files they
   mutated completely (`completeFiles`), drop deleted files, and judge the
   result. A pull request can therefore be checked per file, per module and for
-  the repository without a full run.
+  the repository, but only as far as the run looked: if a change in one file
+  makes the tests of an unchanged file weaker, only a full run notices. Run one
+  regularly, for example nightly.
 - Sampled runs, or a baseline with another operator set or henitai version,
   abort with a clear message instead of comparing unlike numbers.
 - A failing check exits `1` and names each scope with old and new numbers.
@@ -86,7 +97,14 @@ With `update_on_improvement: true`, the default, an improvement becomes the
 new limit:
 
 - Only an authoritative, unsampled run that passes the check rewrites the
-  file, and only for scopes that improved. It never loosens a limit.
+  file.
+- It replaces the rows of a file that **improved**: its detection rate is not
+  lower, its undetected count is not higher, and at least one of them is better.
+  A file that grew from 80 detected and 20 undetected to 130 and 25 passes the
+  check but keeps its old limit. Otherwise a later 80 and 25 would pass too.
+- Rows of new files that pass are added, and rows of deleted files are removed.
+  Only this can raise the undetected sum of a module or the repository. No
+  limit of an existing file is ever loosened.
 - **Timeouts do not count as an improvement.** A timeout can depend on machine
   load. A mutant that is newly detected only by a timeout leaves the limit as
   it is, or a slow machine would set a limit that a fast one cannot meet.
@@ -114,7 +132,7 @@ same matcher:
 
 The mutant gem makes the same distinction.
 
-The documentation only ever shows the form with `*`, so few users should be
+The README and the CLI help only ever show the form with `*`, so few users should be
 affected. Still, this is a breaking change that would otherwise go unnoticed,
 because `henitai run Billing` would simply test less. So when an exact pattern
 leaves out nested namespaces, henitai says so: `Billing matches only Billing

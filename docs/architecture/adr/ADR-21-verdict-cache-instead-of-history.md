@@ -56,6 +56,7 @@ A verdict is reusable only if all of these are unchanged:
 | Test files | the killing test file | the full covering set, compared with the live map (as today) |
 | Production files the mutant's run reached | yes | yes |
 | Load-time code those files and tests depend on | yes | yes |
+| The set of files that load-time code comes from, compared with the live set | yes | yes |
 | Reuse context | yes | yes |
 
 - **Only the killing test counts for `Killed`.** If that test and everything
@@ -76,6 +77,13 @@ A verdict is reusable only if all of these are unchanged:
   reached, and on the files named by *that* load-time code in turn. Names are
   matched by their last segment, which includes too many files rather than too
   few.
+- **The set of defining files is recomputed on every run** and must equal the
+  stored one; hashing only the stored paths is not enough. Otherwise a new
+  `lib/tax_patch.rb` that reopens `Tax` and redefines `add` would change the
+  behaviour while every stored file stays the same. The same holds for an
+  existing file that starts to define `Tax`. The names are read from the stored
+  test and reached files, which are unchanged at that point, so the
+  recomputation needs only an index of which file defines which constant.
 - `ExecutionProvenance` (ADR-19) also checks these files before a verdict is
   stored. A child that reports no coverage yields no cached verdict.
 
@@ -92,8 +100,8 @@ A verdict is reusable only if all of these are unchanged:
 This was not a henitai run and not a Rails application, which loads far more
 code. Repeat it in step 3 on the oracle corpus and the Rails smoke application.
 
-*Invalidating by load-time code.* 228 of the 253 commits that touched `lib`
-changed load-time code. A first draft let any such change invalidate every
+*Invalidating by load-time code.* 228 of the 253 non-merge commits that
+changed a Ruby file in `lib` (other than `version.rb`) changed load-time code. A first draft let any such change invalidate every
 verdict. Share of spec files affected per commit, last 60 commits touching
 `lib`, estimated from constant names:
 
@@ -119,9 +127,13 @@ requires every setting to be classified, so a new one cannot be forgotten.
 ```text
 verdicts    mutant_id (PK), status, subject_hash, context_hash,
             input_set_id, confirmed_at
-input_sets  input_set_id, path, kind (test | source), content_hash
+input_sets  input_set_id, path, kind (see below), content_hash
             PK (input_set_id, path)
 ```
+
+`kind` is `test`, `reached` or `load_time`. The `load_time` rows are the stored
+set of defining files that section 2 compares with the live one; their hash
+covers load-time code only.
 
 The ID of an input set is the hash of its content, so mutants with the same
 inputs share one set. The filter loads all verdicts and hashes each file once
@@ -153,7 +165,7 @@ sharing one writer; `--incremental` and `--survivors-from` keep sharing
 ## Rejected alternatives
 
 - **Keep the history and build `henitai stats trend` on it.** No known need.
-  The more useful `stats operators` reads `mutation-report.json` and is not
+  The proposed `stats operators` would read `mutation-report.json` and is not
   affected.
 - **Replace SQLite with a JSON-lines file.** It would drop a native dependency
   and the locking, but crash-safe batches, updates and compaction would have
@@ -182,8 +194,8 @@ sharing one writer; `--incremental` and `--survivors-from` keep sharing
 
 1. Remove the history; rename the store.
 2. Extend `rake oracle:reuse` with edits that must invalidate verdicts: a
-   called method, a constant in another file, a boot-time method, and a file
-   that only the mutant reaches. They fail before step 3.
+   called method, a constant in another file, a boot-time method, a file
+   that only the mutant reaches, and a new file that reopens a class. They fail before step 3.
 3. Record reached files in the child; input sets and load-time code. Repeat the
    cost measurement; if a real run slows down by more than 5 %, reconsider.
 4. Settings instead of the config file; an oracle edit of `thresholds` that

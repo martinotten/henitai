@@ -2,6 +2,8 @@
 
 Status: accepted (2026-11-20)
 
+Amended by [ADR-21](ADR-21-verdict-cache-instead-of-history.md): what a checkpoint writes.
+
 ## Context
 
 A full run on a large project can take hours. When it is aborted — Ctrl-C, a
