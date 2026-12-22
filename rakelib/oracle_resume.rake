@@ -164,7 +164,15 @@ module OracleResume
 
     def result(interrupted, resumed, expected)
       { name:, committed: interrupted[:committed], reused: resumed.count { |m| m["fromCache"] },
-        problems: interrupt_problems(interrupted) + reuse_problems(resumed, expected) }
+        problems: explained_interrupt_problems(interrupted) + reuse_problems(resumed, expected) }
+    end
+
+    # The interrupted run's own messages say why it misbehaved.
+    def explained_interrupt_problems(run)
+      problems = interrupt_problems(run)
+      return problems if problems.empty?
+
+      problems + run[:stderr].lines.last(20).map { |line| "stderr: #{line.chomp}" }
     end
 
     def interrupt_problems(run)
