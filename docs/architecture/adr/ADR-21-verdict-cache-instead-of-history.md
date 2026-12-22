@@ -1,6 +1,6 @@
 # ADR-21: A Verdict Cache Instead of a Mutation History
 
-Status: proposed (2026-12-22)
+Status: accepted (2026-12-22)
 
 Amends ADR-11 (what a verdict's fingerprint covers) and ADR-19 (what a
 checkpoint writes). Replaces the latent-mutant history of ADR-09.

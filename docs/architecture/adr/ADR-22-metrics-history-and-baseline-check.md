@@ -1,6 +1,6 @@
 # ADR-22: Metrics History and a Baseline Check Next to the Fixed Threshold
 
-Status: proposed (2026-12-22)
+Status: accepted (2026-12-22)
 
 ## Context
 
