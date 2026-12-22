@@ -9,8 +9,8 @@ module Henitai
   # behind private readers on `Runner`.
   #
   # Memoization is not an optimisation here, it is a correctness requirement for
-  # {#per_test_coverage} and {#history_store}: the incremental filter proves
-  # survivor reuse against the same live coverage map the history store records
+  # {#per_test_coverage} and {#verdict_store}: the incremental filter proves
+  # survivor reuse against the same live coverage map the verdict store records
   # its intersection set from. Two instances would be two snapshots.
   #
   # {#source_selection_coverage} is deliberately a *different* instance: Gate 1
@@ -44,9 +44,9 @@ module Henitai
       @source_selection_coverage ||= PerTestCoverage.new(reports_dir: @config.reports_dir)
     end
 
-    def history_store
-      @history_store ||= MutantHistoryStore.new(
-        path: File.join(@config.reports_dir, Henitai::HISTORY_STORE_FILENAME),
+    def verdict_store
+      @verdict_store ||= VerdictStore.new(
+        path: File.join(@config.reports_dir, Henitai::VERDICT_STORE_FILENAME),
         per_test_coverage: per_test_coverage,
         reuse_context: reuse_context,
         provenance: execution_provenance
@@ -63,7 +63,7 @@ module Henitai
     # caches nothing rather than vouch for unrecorded inputs.
     def execution_provenance = @execution_provenance || ExecutionProvenance::UNCAPTURED
 
-    # Shared by the incremental filter and the history store: verdicts are
+    # Shared by the incremental filter and the verdict store: verdicts are
     # recorded under exactly the context they are later checked against.
     def reuse_context
       @reuse_context ||= ReuseContext.new(config: @config)
@@ -71,7 +71,7 @@ module Henitai
 
     def reuse_filter
       IncrementalFilter.new(
-        history_store: history_store, per_test_coverage: per_test_coverage, reuse_context: reuse_context
+        verdict_store: verdict_store, per_test_coverage: per_test_coverage, reuse_context: reuse_context
       )
     end
 
@@ -82,17 +82,17 @@ module Henitai
     # Deliberately *not* memoized: `full_run?` is a property of the invocation,
     # not of the dependency set, and a cached reporter would silently keep the
     # first answer.
-    def progress_reporter(full_run:, history_checkpointer: nil)
+    def progress_reporter(full_run:, verdict_checkpointer: nil)
       CompositeProgressReporter.for(config: @config, source_provider: source_provider, full_run: full_run,
-                                    history_checkpointer:)
+                                    verdict_checkpointer:)
     end
 
-    # Checkpoints verdicts into the history store during the run (ADR-19);
+    # Checkpoints verdicts into the verdict store during the run (ADR-19);
     # nil when `reports.checkpoint` is off.
-    def history_checkpointer(run_id:)
+    def verdict_checkpointer
       return unless @config.respond_to?(:checkpoint_enabled) && @config.checkpoint_enabled
 
-      HistoryCheckpointer.new(history_store:, config: @config, run_id:)
+      VerdictCheckpointer.new(verdict_store:, config: @config)
     end
 
     # Reads each source file once and caches it per path, so Result consumes

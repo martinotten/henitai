@@ -18,8 +18,8 @@ RSpec.describe Henitai::RunnerDependencies do
 
   describe "memoized collaborators" do
     # Memoization is a correctness requirement for the coverage map and the
-    # history store, not an optimisation: the incremental filter proves
-    # survivor reuse against the same live map the history store records its
+    # verdict store, not an optimisation: the incremental filter proves
+    # survivor reuse against the same live map the verdict store records its
     # intersection set from. Two instances would be two snapshots.
     {
       subject_resolver: Henitai::SubjectResolver,
@@ -64,11 +64,11 @@ RSpec.describe Henitai::RunnerDependencies do
       end
     end
 
-    it "builds one ReuseContext shared by the history store and the reuse filter" do
+    it "builds one ReuseContext shared by the verdict store and the reuse filter" do
       deps = build_deps
       allow(Henitai::ReuseContext).to receive(:new).and_call_original
 
-      deps.history_store
+      deps.verdict_store
       deps.reuse_filter
 
       expect(Henitai::ReuseContext).to have_received(:new).once
@@ -78,22 +78,22 @@ RSpec.describe Henitai::RunnerDependencies do
       expect(build_deps.execution_provenance.intact?([__FILE__])).to be(false)
     end
 
-    it "hands the captured provenance to the history store", :aggregate_failures do
+    it "hands the captured provenance to the verdict store", :aggregate_failures do
       deps = build_deps
-      allow(Henitai::MutantHistoryStore).to receive(:new).and_call_original
+      allow(Henitai::VerdictStore).to receive(:new).and_call_original
 
       provenance = deps.capture_provenance([__FILE__])
-      deps.history_store
+      deps.verdict_store
 
       expect(provenance.intact?([__FILE__])).to be(true)
-      expect(Henitai::MutantHistoryStore).to have_received(:new).with(hash_including(provenance:))
+      expect(Henitai::VerdictStore).to have_received(:new).with(hash_including(provenance:))
     end
 
-    it "returns the same history store twice" do
+    it "returns the same verdict store twice" do
       deps = build_deps
-      store = deps.history_store
+      store = deps.verdict_store
 
-      expect(deps.history_store).to be(store)
+      expect(deps.verdict_store).to be(store)
     end
   end
 
@@ -153,29 +153,29 @@ RSpec.describe Henitai::RunnerDependencies do
       expect(deps.progress_reporter(full_run: true)).to be_nil
     end
 
-    it "builds a history checkpointer on the shared history store for a run id" do
+    it "builds a verdict checkpointer on the shared verdict store" do
       config = checkpoint_config(reporters: [])
       deps = described_class.new(config:)
-      allow(Henitai::HistoryCheckpointer).to receive(:new).and_call_original
+      allow(Henitai::VerdictCheckpointer).to receive(:new).and_call_original
 
-      deps.history_checkpointer(run_id: "run-1")
+      deps.verdict_checkpointer
 
-      expect(Henitai::HistoryCheckpointer).to have_received(:new)
-        .with(history_store: deps.history_store, config:, run_id: "run-1")
+      expect(Henitai::VerdictCheckpointer).to have_received(:new)
+        .with(verdict_store: deps.verdict_store, config:)
     end
 
-    it "builds no history checkpointer when checkpointing is disabled" do
-      expect(build_deps(checkpoint_enabled: false).history_checkpointer(run_id: "run-1")).to be_nil
+    it "builds no verdict checkpointer when checkpointing is disabled" do
+      expect(build_deps(checkpoint_enabled: false).verdict_checkpointer).to be_nil
     end
 
-    it "hands the history checkpointer to the composite" do
+    it "hands the verdict checkpointer to the composite" do
       deps = described_class.new(config: checkpoint_config(reporters: []))
       allow(Henitai::CompositeProgressReporter).to receive(:for).and_return(:a_reporter)
 
-      deps.progress_reporter(full_run: true, history_checkpointer: :checkpointer)
+      deps.progress_reporter(full_run: true, verdict_checkpointer: :checkpointer)
 
       expect(Henitai::CompositeProgressReporter).to have_received(:for)
-        .with(hash_including(history_checkpointer: :checkpointer))
+        .with(hash_including(verdict_checkpointer: :checkpointer))
     end
 
     # full_run? is a property of the invocation, not of the dependency set, so

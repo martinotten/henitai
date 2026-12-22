@@ -26,16 +26,15 @@ RSpec.describe Henitai::Reporter do
   end
 
   describe ".run_all" do
-    it "builds and reports through each named reporter with the shared config and history store" do
+    it "builds and reports through each named reporter with the shared config" do
       result = instance_double(Henitai::Result)
       config = instance_double(Henitai::Configuration)
-      history_store = instance_double(Henitai::MutantHistoryStore)
       reporter = instance_double(Henitai::Reporter::Terminal)
 
-      allow(Henitai::Reporter::Terminal).to receive(:new).with(config:, history_store:).and_return(reporter)
+      allow(Henitai::Reporter::Terminal).to receive(:new).with(config:).and_return(reporter)
       allow(reporter).to receive(:report)
 
-      described_class.run_all(names: ["terminal"], result:, config:, history_store:)
+      described_class.run_all(names: ["terminal"], result:, config:)
 
       expect(reporter).to have_received(:report).with(result)
     end

@@ -400,7 +400,7 @@ RSpec.describe Henitai::Reporter::Terminal do
     expect { reporter.report(result) }.to output(expected_output).to_stdout
   end
 
-  it "summarizes verdicts reused from history" do
+  it "summarizes verdicts reused from earlier runs" do
     reporter = described_class.new(config: build_config, color_enabled: false)
     cached = Struct.new(:status) do
       def survived? = false
@@ -421,7 +421,7 @@ RSpec.describe Henitai::Reporter::Terminal do
     )
 
     expect { reporter.report(result) }.to output(
-      a_string_including("1 of 2 verdicts reused from history (1 killed, 0 survived)")
+      a_string_including("1 of 2 verdicts reused from earlier runs (1 killed, 0 survived)")
     ).to_stdout
   end
 
@@ -444,7 +444,7 @@ RSpec.describe Henitai::Reporter::Terminal do
     )
 
     expect { reporter.report(result) }.to output(
-      a_string_including("3 of 3 verdicts reused from history (2 killed, 1 survived)")
+      a_string_including("3 of 3 verdicts reused from earlier runs (2 killed, 1 survived)")
     ).to_stdout
   end
 

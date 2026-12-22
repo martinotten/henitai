@@ -41,7 +41,10 @@ module Henitai
       [CoverageBootstrapper::DEPENDENCY_MANIFEST_FILE],
       [FlakyTestRegistry::FILE_NAME],
       [KillHistory::FILE_NAME],
-      [TestFileOutcomes::REPORT_FILE_NAME]
+      [TestFileOutcomes::REPORT_FILE_NAME],
+      # Written up to 0.7; nothing reads them any more (ADR-21).
+      ["mutation-history.sqlite3"],
+      ["mutation-history.json"]
     ].freeze
 
     # Whole directories of per-mutant scratch artifacts, removed recursively.

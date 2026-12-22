@@ -39,12 +39,14 @@ history of ADR-22.
   first/last-seen and age columns, and `mutation-history.json`. Latent mutants
   are no longer tracked; trends per file and for the repository replace them
   (ADR-22).
-- `MutantHistoryStore` becomes `VerdictStore`, in `henitai.sqlite3`. The
+- `MutantHistoryStore` becomes `VerdictStore`, in `henitai.sqlite3`, and
+  `HistoryCheckpointer` becomes `VerdictCheckpointer`. The
   old file is not migrated: the henitai version is part of the reuse context,
   so an upgrade invalidates its verdicts anyway. `henitai clean` removes both
   old files.
+- A mutant has a row only while its latest verdict is reusable.
 - Verdicts not confirmed for 90 days are deleted at the end of an
-  authoritative run.
+  authoritative run. A cache hit counts as confirmation.
 
 ### 2. Bind a verdict to the production code its tests run
 
@@ -162,7 +164,7 @@ happens on doubt". `--force` bypasses reuse.
 
 ## Execution paths
 
-No new mode or option. `HistoryCheckpointer` and the end-of-run write keep
+No new mode or option. `VerdictCheckpointer` and the end-of-run write keep
 sharing one writer; `--incremental` and `--survivors-from` keep sharing
 `IncrementalFilter`.
 
@@ -196,7 +198,7 @@ sharing one writer; `--incremental` and `--survivors-from` keep sharing
 
 ## Implementation order
 
-1. Remove the history; rename the store.
+1. Remove the history; rename the store. (done)
 2. Extend `rake oracle:reuse` with edits that must invalidate verdicts: a
    called method, a constant in another file, a boot-time method, a file
    that only the mutant reaches, and a new file that reopens a class. They fail before step 3.

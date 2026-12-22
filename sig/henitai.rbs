@@ -55,7 +55,7 @@ module ::RSpec::Core::Formatters
 end
 
 module Henitai
-  HISTORY_STORE_FILENAME: String
+  VERDICT_STORE_FILENAME: String
   VERSION: String
 
   class ConfigurationError < StandardError
@@ -665,9 +665,9 @@ module Henitai
     def self.legacy_stable_id: (Mutant) -> String
   end
 
-  class HistoryCheckpointer
+  class VerdictCheckpointer
     attr_reader committed: Integer
-    def initialize: (history_store: untyped, config: untyped, run_id: String, ?version: String, ?clock: untyped, ?warner: untyped) -> void
+    def initialize: (verdict_store: untyped, config: untyped, ?clock: untyped, ?warner: untyped) -> void
     def progress: (untyped, **untyped) -> void
     def flush: () -> void
   end
@@ -680,26 +680,25 @@ module Henitai
     def intact?: (Array[String]) -> bool
   end
 
-  class MutantHistoryStore
+  class VerdictStore
     attr_reader path: String
 
     def initialize: (path: String, ?per_test_coverage: PerTestCoverage?, ?reuse_context: ReuseContext?, ?provenance: untyped) -> void
-    def record: (untyped, version: String, ?recorded_at: Time, ?run_id: String?) -> void
-    def checkpoint: (Array[untyped], version: String, run_id: String, ?recorded_at: Time) -> Integer
+    def record: (untyped, ?recorded_at: Time) -> void
+    def checkpoint: (Array[untyped], ?recorded_at: Time) -> Integer
     def verdict_for: (String) -> Hash[Symbol, untyped]?
-    def killed_verdict_for: (String) -> Hash[Symbol, untyped]?
-    def trend_report: () -> Hash[Symbol, untyped]
+
+    RETENTION_DAYS: Integer
 
     module Sql
-      RUNS_TABLE: String
-      MUTANTS_TABLE: String
-      MIGRATION_COLUMNS: Hash[String, String]
-      INSERT_RUN: String
-      UPSERT_MUTANT: String
-      VERDICT_LOOKUP: String
+      VERDICTS_TABLE: String
+      SELECT_VERDICT: String
+      UPSERT_VERDICT: String
+      DELETE_VERDICT: String
+      DELETE_EXPIRED: String
     end
 
-    module VerdictCache
+    module Fingerprints
       CACHEABLE_STATUSES: Array[String]
     end
   end
@@ -777,12 +776,12 @@ module Henitai
   end
 
   class IncrementalFilter
-    def initialize: (history_store: untyped, ?per_test_coverage: PerTestCoverage?, ?reuse_context: ReuseContext?) -> void
+    def initialize: (verdict_store: untyped, ?per_test_coverage: PerTestCoverage?, ?reuse_context: ReuseContext?) -> void
     def apply: (Array[Mutant]) -> Array[Mutant]
 
     private
 
-    def history_store: () -> untyped
+    def verdict_store: () -> untyped
     def per_test_coverage: () -> PerTestCoverage?
     def reuse_context: () -> ReuseContext?
     def context_sha: () -> String?
@@ -972,17 +971,16 @@ module Henitai
   end
 
   module Reporter
-    def self.run_all: (names: Array[String], result: Result, config: Configuration, ?history_store: MutantHistoryStore?) -> void
+    def self.run_all: (names: Array[String], result: Result, config: Configuration) -> void
     def self.reporter_class: (String) -> untyped
 
     class Base
-      def initialize: (config: Configuration, ?history_store: MutantHistoryStore?) -> void
+      def initialize: (config: Configuration) -> void
       def report: (Result) -> void
 
       private
 
       def config: () -> Configuration
-      def history_store: () -> MutantHistoryStore?
       def authoritative?: (untyped) -> bool
       def canonical_path: () -> String
       def merged_schema_for: (untyped) -> untyped
@@ -993,7 +991,7 @@ module Henitai
 
       PROGRESS_GLYPHS: Hash[Symbol, String]
 
-      def initialize: (config: Configuration, ?history_store: MutantHistoryStore?, ?color_enabled: bool) -> void
+      def initialize: (config: Configuration, ?color_enabled: bool) -> void
       def report: (Result) -> void
       def progress: (untyped, ?scenario_result: ScenarioExecutionResult) -> void
 
@@ -1038,9 +1036,6 @@ module Henitai
       def write_canonical: (Hash[Symbol, untyped], authoritative: bool) -> void
       def write_session_snapshot: (Hash[Symbol, untyped]) -> void
       def session_snapshot_path: (String) -> String
-      def write_history_report: () -> void
-      def default_history_store: () -> MutantHistoryStore
-      def history_report_path: () -> String
     end
 
     class Html < Base
@@ -1056,7 +1051,7 @@ module Henitai
     end
 
     class DryRun < Base
-      def initialize: (config: Configuration, ?history_store: MutantHistoryStore?, ?io: untyped) -> void
+      def initialize: (config: Configuration, ?io: untyped) -> void
       def report: (untyped) -> void
 
       private
@@ -1071,7 +1066,7 @@ module Henitai
     end
 
     class Github < Base
-      def initialize: (config: Configuration, ?history_store: MutantHistoryStore?, ?io: untyped) -> void
+      def initialize: (config: Configuration, ?io: untyped) -> void
       def report: (Result) -> void
 
       private
@@ -1107,7 +1102,7 @@ module Henitai
       DEFAULT_BASE_URL: String
       HTTP_TIMEOUT_SECONDS: Integer
 
-      def initialize: (config: Configuration, ?history_store: MutantHistoryStore?, ?metadata_provider: DashboardMetadataProvider?) -> void
+      def initialize: (config: Configuration, ?metadata_provider: DashboardMetadataProvider?) -> void
       def report: (Result) -> void
 
       private
@@ -1226,11 +1221,11 @@ module Henitai
     def source_selection_coverage: () -> PerTestCoverage
     def reuse_context: () -> ReuseContext
     def reuse_filter: () -> IncrementalFilter
-    def history_store: () -> untyped
+    def verdict_store: () -> untyped
     def capture_provenance: (Array[String]) -> ExecutionProvenance
     def execution_provenance: () -> untyped
-    def progress_reporter: (full_run: bool, ?history_checkpointer: untyped) -> untyped
-    def history_checkpointer: (run_id: String) -> HistoryCheckpointer?
+    def progress_reporter: (full_run: bool, ?verdict_checkpointer: untyped) -> untyped
+    def verdict_checkpointer: () -> VerdictCheckpointer?
     def source_provider: () -> ^(String) -> String
   end
 
@@ -1286,16 +1281,13 @@ module Henitai
     def integration: () -> untyped
     def operators: () -> untyped
     def progress_reporter: () -> untyped?
-    def history_checkpointer: () -> HistoryCheckpointer?
-    def run_id: () -> String
+    def verdict_checkpointer: () -> VerdictCheckpointer?
     def save_interrupted_progress: () -> void
     def flush_progress: () -> void
-    def history_store: () -> untyped
-    def full_mutant_set?: () -> bool
+    def verdict_store: () -> untyped
     def per_test_coverage: () -> PerTestCoverage
     def reuse_filter: () -> IncrementalFilter
     def source_selection_coverage: () -> PerTestCoverage
-    def history_store_path: () -> String
     def source_files: () -> Array[String]
     def source_file_selection: () -> SourceFileSelection
     def subject_selection: () -> SubjectSelection
@@ -1309,7 +1301,7 @@ module Henitai
     def capture_provenance: () -> ExecutionProvenance
     def dry_run_result: (Array[Mutant], Time, Time) -> Result
     def source_provider: () -> ^(String) -> String
-    def persist_history: (Result, Time) -> void
+    def record_verdicts: (Result, Time) -> void
     def bootstrap_coverage: (Array[String], ?Array[String]?) -> void
     def bootstrap_mutants: (Array[String]) -> Thread
     def mutants_for: (Array[Subject], Array[String]) -> Array[Mutant]

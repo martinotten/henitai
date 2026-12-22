@@ -70,7 +70,7 @@ module Henitai
       def add_incremental_option(opts, options)
         opts.on(
           "--incremental",
-          "Reuse still-valid Killed verdicts from the history store instead of re-executing them"
+          "Reuse still-valid verdicts of earlier runs instead of re-executing them"
         ) do
           options[:incremental] = true
         end

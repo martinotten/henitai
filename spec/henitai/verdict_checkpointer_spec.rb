@@ -2,20 +2,20 @@
 
 require "spec_helper"
 
-RSpec.describe Henitai::HistoryCheckpointer do
+RSpec.describe Henitai::VerdictCheckpointer do
   let(:warnings) { [] }
   let(:store) do
-    store = instance_double(Henitai::MutantHistoryStore)
-    allow(store).to receive(:checkpoint) { |mutants, **| mutants.size }
+    store = instance_double(Henitai::VerdictStore)
+    allow(store).to receive(:checkpoint, &:size)
     store
   end
 
   def build_config(every: 2, interval: 30.0)
-    Struct.new(:checkpoint_every, :checkpoint_interval, :operators).new(every, interval, :light)
+    Struct.new(:checkpoint_every, :checkpoint_interval).new(every, interval)
   end
 
   def checkpointer(config: build_config, clock: -> { 0.0 })
-    described_class.new(history_store: store, config:, run_id: "run-1", version: "9.9.9", clock:,
+    described_class.new(verdict_store: store, config:, clock:,
                         warner: ->(message) { warnings << message })
   end
 
@@ -26,7 +26,7 @@ RSpec.describe Henitai::HistoryCheckpointer do
 
     writer.progress(:b, scenario_result: nil)
 
-    expect(store).to have_received(:checkpoint).with(%i[a b], version: "9.9.9", run_id: "run-1", operators: :light)
+    expect(store).to have_received(:checkpoint).with(%i[a b])
   end
 
   it "writes a batch once checkpoint_interval seconds have passed" do
@@ -35,7 +35,7 @@ RSpec.describe Henitai::HistoryCheckpointer do
 
     writer.progress(:a)
 
-    expect(store).to have_received(:checkpoint).with([:a], version: "9.9.9", run_id: "run-1", operators: :light)
+    expect(store).to have_received(:checkpoint).with([:a])
   end
 
   it "writes the pending verdicts on flush and counts what it committed", :aggregate_failures do
@@ -59,12 +59,12 @@ RSpec.describe Henitai::HistoryCheckpointer do
 
     expect(store).to have_received(:checkpoint).once
     expect(warnings.size).to eq(1)
-    expect(warnings.first).to match(/could not checkpoint mutation history.*database is locked/)
+    expect(warnings.first).to match(/could not checkpoint verdicts.*database is locked/)
     expect(writer.committed).to eq(0)
   end
 
   it "counts a committed batch even when a deferred signal arrives right after the write" do
-    allow(store).to receive(:checkpoint) do |mutants, **|
+    allow(store).to receive(:checkpoint) do |mutants|
       Process.kill(:TERM, Process.pid)
       sleep 0.05
       mutants.size

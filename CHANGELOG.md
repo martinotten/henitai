@@ -14,10 +14,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   that. Henitai prints a hint when a pattern leaves out nested namespaces. A
   module without methods of its own now selects nothing, and such a run exits
   `0`, so check the patterns in your CI scripts.
+- **Breaking:** the mutation history is gone. Henitai no longer writes
+  `mutation-history.json`, and no longer tracks latent mutants or the scores of
+  past runs. The verdicts that `--incremental`, `--survivors-from` and resumed
+  runs reuse are now in `henitai.sqlite3` instead of
+  `mutation-history.sqlite3`. Existing verdicts are not migrated, so the first
+  run after the upgrade executes every mutant. `henitai clean` removes both old
+  files. If your CI caches the old database, change the path.
+- Verdicts that no run has confirmed for 90 days are deleted at the end of a
+  full run.
 
 ### Fixed
 
-- Reading `mutation-history.sqlite3` while a run is in progress no longer stops
+- Reading the verdict database while a run is in progress no longer stops
   that run's checkpoints. Writes now wait up to two seconds for a lock instead
   of failing at once, so an interrupted run stays resumable.
 - `mutation-report.json` is replaced atomically. A run killed while writing it

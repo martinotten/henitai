@@ -12,7 +12,7 @@ motivated the hard operator set (ADR-12).
 
 A read-only `henitai stats` command that answers "where does my mutation
 noise and signal come from?" from the artifacts henitai already writes
-(canonical report, history sqlite, per-test coverage). No new data
+(canonical report, per-test coverage). No new data
 collection — only aggregation.
 
 ## Proposed subcommands / views
@@ -27,8 +27,8 @@ collection — only aggregation.
   operators all ≤2.8%.
 - `henitai stats files`: per-file survivor counts and score — where to
   spend test effort next.
-- `henitai stats trend`: score/survivor development over runs from
-  `mutation-history.sqlite3` (days_alive, latent mutants, newly-killed).
+- ~~`henitai stats trend`~~: dropped. The mutation history it would have read
+  is gone (ADR-21); the report shows trends per file instead (ADR-22).
 - `henitai stats reuse`: incremental cache effectiveness — reused vs
   executed per run, invalidation causes if recorded.
 - `henitai stats flaky`: retry statistics per mutant/test (flaky-retry

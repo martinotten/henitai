@@ -90,7 +90,7 @@ RSpec.describe Henitai::Runner do
       static_filter: instance_double(Henitai::StaticFilter, apply: []),
       execution_engine: instance_double(Henitai::ExecutionEngine, run: []),
       integration: instance_double(Henitai::Integration::Rspec, test_files: []),
-      history_store: build_history_store
+      verdict_store: build_verdict_store
     )
   end
 
@@ -162,20 +162,20 @@ RSpec.describe Henitai::Runner do
     end.new(status, from_cache)
   end
 
-  def build_history_store(calls = nil)
-    history_store = instance_double(Henitai::MutantHistoryStore)
-    allow(history_store).to receive(:record) do |_result, **_kwargs|
-      calls << :history if calls
+  def build_verdict_store(calls = nil)
+    verdict_store = instance_double(Henitai::VerdictStore)
+    allow(verdict_store).to receive(:record) do |_result, **_kwargs|
+      calls << :verdicts if calls
     end
-    history_store
+    verdict_store
   end
 
   # Stubs only the true infrastructure seams (subject resolution, generation,
   # static filtering, the backgrounded coverage bootstrap, mutant execution,
-  # integration and history persistence). Result and Reporter are left real so
+  # integration and the verdict store). Result and Reporter are left real so
   # examples can assert on observable output. The backgrounded bootstrap thread
   # is exercised for real; its join synchronizes the pipeline without sleeps.
-  def stub_pipeline(runner, history_store:, **stubs)
+  def stub_pipeline(runner, verdict_store:, **stubs)
     resolved = stubs.fetch(:resolved, [])
     generated = stubs.fetch(:generated, [])
     executed = stubs.fetch(:executed, [])
@@ -189,7 +189,7 @@ RSpec.describe Henitai::Runner do
 
     allow(runner).to receive_messages(
       subject_resolver:, mutant_generator:, static_filter:,
-      coverage_bootstrapper:, execution_engine:, integration:, history_store:
+      coverage_bootstrapper:, execution_engine:, integration:, verdict_store:
     )
 
     { coverage_bootstrapper:, execution_engine:, subject_resolver: }
@@ -199,7 +199,7 @@ RSpec.describe Henitai::Runner do
     it "does not bootstrap coverage or execute mutants when the directory is locked" do
       config = build_config(reporters: [])
       runner = described_class.new(config:)
-      collaborators = stub_pipeline(runner, history_store: build_history_store)
+      collaborators = stub_pipeline(runner, verdict_store: build_verdict_store)
       directory_lock = instance_double(Henitai::ReportsDirectoryLock)
       error = Henitai::ConcurrentRunError.new("locked")
 
@@ -214,7 +214,7 @@ RSpec.describe Henitai::Runner do
     it "also locks dry runs before coverage bootstrap" do
       config = build_config(reporters: [])
       runner = described_class.new(config:, mode: { dry_run: true })
-      collaborators = stub_pipeline(runner, history_store: build_history_store)
+      collaborators = stub_pipeline(runner, verdict_store: build_verdict_store)
       directory_lock = instance_double(Henitai::ReportsDirectoryLock)
 
       allow(directory_lock).to receive(:synchronize).and_raise(
@@ -246,8 +246,8 @@ RSpec.describe Henitai::Runner do
           execution_engine = instance_double(Henitai::ExecutionEngine)
           integration = instance_double(Henitai::Integration::Rspec, test_files: [])
           diff_analyzer = instance_double(Henitai::GitDiffAnalyzer, head_sha: "abc123")
-          history_store = Henitai::MutantHistoryStore.new(
-            path: File.join(dir, "reports", Henitai::HISTORY_STORE_FILENAME)
+          verdict_store = Henitai::VerdictStore.new(
+            path: File.join(dir, "reports", Henitai::VERDICT_STORE_FILENAME)
           )
           integration_class = class_double(Henitai::Integration::Rspec)
 
@@ -258,7 +258,7 @@ RSpec.describe Henitai::Runner do
           allow(Henitai::StaticFilter).to receive(:new).and_return(static_filter)
           allow(Henitai::ExecutionEngine).to receive(:new).and_return(execution_engine)
           allow(Henitai::GitDiffAnalyzer).to receive(:new).and_return(diff_analyzer)
-          allow(Henitai::MutantHistoryStore).to receive(:new).and_return(history_store)
+          allow(Henitai::VerdictStore).to receive(:new).and_return(verdict_store)
           allow(subject_resolver).to receive(:resolve_from_files).and_return([subject])
           allow(mutant_generator).to receive(:generate).and_return([mutant])
           allow(static_filter).to receive(:apply).and_return([mutant])
@@ -273,15 +273,13 @@ RSpec.describe Henitai::Runner do
             thresholds: result.thresholds,
             partial_rerun: result.partial_rerun?,
             survivor_stats: result.survivor_stats,
-            source: schema[:files]["lib/sample.rb"][:source],
-            total_mutants: history_store.trend_report[:runs].first[:totalMutants]
+            source: schema[:files]["lib/sample.rb"][:source]
           ).to eq(
             git_sha: "abc123",
             thresholds: { high: 80, low: 60 },
             partial_rerun: false,
             survivor_stats: nil,
-            source: "class Sample; end\n",
-            total_mutants: 1
+            source: "class Sample; end\n"
           )
         end
       end
@@ -297,7 +295,7 @@ RSpec.describe Henitai::Runner do
           subject_resolver: instance_double(Henitai::SubjectResolver, resolve_from_files: []),
           mutant_generator: instance_double(Henitai::MutantGenerator, generate: []),
           static_filter: instance_double(Henitai::StaticFilter, apply: []),
-          execution_engine:, integration:, history_store: build_history_store
+          execution_engine:, integration:, verdict_store: build_verdict_store
         )
         allow(Henitai::Reporter).to receive(:run_all)
 
@@ -308,7 +306,7 @@ RSpec.describe Henitai::Runner do
     end
 
     describe "an interrupted run" do
-      def deps_with(dir, engine:, reporter:, checkpointer: nil, history_store: build_history_store)
+      def deps_with(dir, engine:, reporter:, checkpointer: nil, verdict_store: build_verdict_store)
         config = build_config(reporters: [], includes: [], reports_dir: File.join(dir, "reports"))
         deps = Henitai::RunnerDependencies.new(config:)
         allow(deps).to receive_messages(
@@ -316,7 +314,7 @@ RSpec.describe Henitai::Runner do
           mutant_generator: instance_double(Henitai::MutantGenerator, generate: []),
           static_filter: instance_double(Henitai::StaticFilter, apply: []),
           execution_engine: engine, integration: instance_double(Henitai::Integration::Rspec, test_files: []),
-          history_store:, progress_reporter: reporter, history_checkpointer: checkpointer
+          verdict_store:, progress_reporter: reporter, verdict_checkpointer: checkpointer
         )
         [config, deps]
       end
@@ -331,7 +329,7 @@ RSpec.describe Henitai::Runner do
         it "flushes progress, says how to resume and re-raises #{signal.class}", :aggregate_failures do
           Dir.mktmpdir do |dir|
             reporter = instance_double(Henitai::CompositeProgressReporter, flush: nil)
-            checkpointer = instance_double(Henitai::HistoryCheckpointer, committed: 7)
+            checkpointer = instance_double(Henitai::VerdictCheckpointer, committed: 7)
             config, deps = deps_with(dir, engine: raising_engine(signal), reporter:, checkpointer:)
 
             expect { described_class.new(config:, deps:).run }
@@ -353,39 +351,14 @@ RSpec.describe Henitai::Runner do
         end
       end
 
-      it "writes no history record for the aborted run" do
+      it "skips the end-of-run write for the aborted run" do
         Dir.mktmpdir do |dir|
-          history_store = build_history_store
-          config, deps = deps_with(dir, engine: raising_engine(Interrupt.new), reporter: nil, history_store:)
+          verdict_store = build_verdict_store
+          config, deps = deps_with(dir, engine: raising_engine(Interrupt.new), reporter: nil, verdict_store:)
 
           expect { described_class.new(config:, deps:).run }.to raise_error(Interrupt).and output.to_stderr
-          expect(history_store).not_to have_received(:record)
+          expect(verdict_store).not_to have_received(:record)
         end
-      end
-    end
-
-    it "checkpoints and records under one run id", :aggregate_failures do
-      Dir.mktmpdir do |dir|
-        config = build_config(reporters: [], includes: [], reports_dir: File.join(dir, "reports"))
-        deps = Henitai::RunnerDependencies.new(config:)
-        history_store = build_history_store
-        allow(deps).to receive_messages(
-          subject_resolver: instance_double(Henitai::SubjectResolver, resolve_from_files: []),
-          mutant_generator: instance_double(Henitai::MutantGenerator, generate: []),
-          static_filter: instance_double(Henitai::StaticFilter, apply: []),
-          execution_engine: instance_double(Henitai::ExecutionEngine, run: []),
-          integration: instance_double(Henitai::Integration::Rspec, test_files: []), history_store:
-        )
-        allow(deps).to receive(:history_checkpointer).and_call_original
-        allow(Henitai::Reporter).to receive(:run_all)
-
-        described_class.new(config:, deps:).run
-
-        run_ids = []
-        expect(deps).to have_received(:history_checkpointer) { |run_id:| run_ids << run_id }
-        expect(history_store).to have_received(:record) { |_result, **kwargs| run_ids << kwargs[:run_id] }
-        expect(run_ids.uniq.size).to eq(1)
-        expect(run_ids.first).to match(/\A\h{8}-/)
       end
     end
 
@@ -401,7 +374,7 @@ RSpec.describe Henitai::Runner do
           subject_resolver: resolver, mutant_generator: instance_double(Henitai::MutantGenerator, generate: []),
           static_filter: instance_double(Henitai::StaticFilter, apply: []),
           execution_engine: instance_double(Henitai::ExecutionEngine, run: []),
-          integration: instance_double(Henitai::Integration::Rspec, test_files: []), history_store: build_history_store
+          integration: instance_double(Henitai::Integration::Rspec, test_files: []), verdict_store: build_verdict_store
         )
         allow(Henitai::Reporter).to receive(:run_all)
 
@@ -473,8 +446,8 @@ RSpec.describe Henitai::Runner do
           execution_engine = instance_double(Henitai::ExecutionEngine)
           integration = instance_double(Henitai::Integration::Rspec, test_files: [])
           diff_analyzer = instance_double(Henitai::GitDiffAnalyzer, head_sha: "deadbeef")
-          history_store = Henitai::MutantHistoryStore.new(
-            path: File.join(dir, "reports", Henitai::HISTORY_STORE_FILENAME)
+          verdict_store = Henitai::VerdictStore.new(
+            path: File.join(dir, "reports", Henitai::VERDICT_STORE_FILENAME)
           )
           strategy = instance_double(Henitai::SurvivorRerunStrategy)
           integration_class = class_double(Henitai::Integration::Rspec)
@@ -487,7 +460,7 @@ RSpec.describe Henitai::Runner do
           allow(Henitai::MutantGenerator).to receive(:new).and_return(mutant_generator)
           allow(Henitai::StaticFilter).to receive(:new).and_return(static_filter)
           allow(Henitai::ExecutionEngine).to receive(:new).and_return(execution_engine)
-          allow(Henitai::MutantHistoryStore).to receive(:new).and_return(history_store)
+          allow(Henitai::VerdictStore).to receive(:new).and_return(verdict_store)
           allow(strategy).to receive_messages(
             apply_selection: [mutant],
             survivor_stats: {
@@ -560,14 +533,14 @@ RSpec.describe Henitai::Runner do
       mutant_generator = instance_double(Henitai::MutantGenerator, generate: generated)
       static_filter = instance_double(Henitai::StaticFilter, apply: generated)
       coverage_bootstrapper = instance_double(Henitai::CoverageBootstrapper, ensure!: nil)
-      # Strict doubles with no stubbed methods: any execution or history
+      # Strict doubles with no stubbed methods: any execution or verdict store
       # write during a dry run fails the example.
       execution_engine = instance_double(Henitai::ExecutionEngine)
-      history_store = instance_double(Henitai::MutantHistoryStore)
+      verdict_store = instance_double(Henitai::VerdictStore)
 
       allow(runner).to receive_messages(
         subject_resolver:, mutant_generator:, static_filter:,
-        coverage_bootstrapper:, execution_engine:, integration: nil, history_store:
+        coverage_bootstrapper:, execution_engine:, integration: nil, verdict_store:
       )
     end
 
@@ -618,8 +591,8 @@ RSpec.describe Henitai::Runner do
         Dir.chdir(dir) do
           runner = described_class.new(config: build_config(reporters: []), mode: { incremental: true })
           generated = [executed_mutant(:killed)]
-          history_store = build_history_store
-          stub_pipeline(runner, history_store:, generated:, executed: generated)
+          verdict_store = build_verdict_store
+          stub_pipeline(runner, verdict_store:, generated:, executed: generated)
           allow(Henitai::Reporter).to receive(:run_all)
 
           filter = instance_double(Henitai::IncrementalFilter)
@@ -638,12 +611,12 @@ RSpec.describe Henitai::Runner do
 
           expect(
             [
-              captured[:history_store].class,
+              captured[:verdict_store].class,
               captured[:per_test_coverage].class,
               captured[:reuse_context].class,
               apply_calls
             ]
-          ).to eq([Henitai::MutantHistoryStore, Henitai::PerTestCoverage, Henitai::ReuseContext, 1])
+          ).to eq([Henitai::VerdictStore, Henitai::PerTestCoverage, Henitai::ReuseContext, 1])
         end
       end
     end
@@ -662,7 +635,7 @@ RSpec.describe Henitai::Runner do
             sleep(0.05)
             bootstrap_finished = true
           end
-          stub_pipeline(runner, history_store: build_history_store, generated:, executed: generated,
+          stub_pipeline(runner, verdict_store: build_verdict_store, generated:, executed: generated,
                                 coverage_bootstrapper:)
           allow(Henitai::Reporter).to receive(:run_all)
 
@@ -688,7 +661,7 @@ RSpec.describe Henitai::Runner do
 
         Dir.chdir(dir) do
           runner = described_class.new(config: build_config(reporters: []))
-          stub_pipeline(runner, history_store: build_history_store)
+          stub_pipeline(runner, verdict_store: build_verdict_store)
           allow(Henitai::Reporter).to receive(:run_all)
           allow(Henitai::IncrementalFilter).to receive(:new)
 
@@ -709,12 +682,12 @@ RSpec.describe Henitai::Runner do
         runner = described_class.new(config: build_config)
         subject = build_subject("Sample#answer", source_file: "lib/sample.rb")
         executed = [executed_mutant(:killed), executed_mutant(:killed), executed_mutant(:survived)]
-        history_store = build_history_store
+        verdict_store = build_verdict_store
         reported = nil
 
         stub_pipeline(
           runner,
-          history_store:,
+          verdict_store:,
           resolved: [subject],
           generated: executed,
           executed:
@@ -742,7 +715,7 @@ RSpec.describe Henitai::Runner do
     end
   end
 
-  it "records the result in the history store and stamps run timing" do
+  it "records the result in the verdict store and stamps run timing" do
     Dir.mktmpdir do |dir|
       FileUtils.mkdir_p(File.join(dir, "lib"))
       File.write(File.join(dir, "lib/sample.rb"), "class Sample; end\n")
@@ -750,10 +723,10 @@ RSpec.describe Henitai::Runner do
       Dir.chdir(dir) do
         runner = described_class.new(config: build_config(reporters: []))
         recorded = nil
-        history_store = instance_double(Henitai::MutantHistoryStore)
-        allow(history_store).to receive(:record) { |result, **| recorded = result }
+        verdict_store = instance_double(Henitai::VerdictStore)
+        allow(verdict_store).to receive(:record) { |result, **| recorded = result }
 
-        stub_pipeline(runner, history_store:, executed: [executed_mutant(:killed)])
+        stub_pipeline(runner, verdict_store:, executed: [executed_mutant(:killed)])
         allow(Henitai::Reporter).to receive(:run_all)
 
         result = runner.run
@@ -766,19 +739,19 @@ RSpec.describe Henitai::Runner do
     end
   end
 
-  it "still reports the run when the history store cannot record it" do
+  it "still reports the run when the verdict store cannot record it" do
     Dir.mktmpdir do |dir|
       FileUtils.mkdir_p(File.join(dir, "lib"))
       File.write(File.join(dir, "lib/sample.rb"), "class Sample; end\n")
 
       Dir.chdir(dir) do
         runner = described_class.new(config: build_config(reporters: []))
-        history_store = instance_double(Henitai::MutantHistoryStore)
-        allow(history_store).to receive(:record).and_raise(StandardError, "file is not a database")
-        stub_pipeline(runner, history_store:, executed: [executed_mutant(:killed)])
+        verdict_store = instance_double(Henitai::VerdictStore)
+        allow(verdict_store).to receive(:record).and_raise(StandardError, "file is not a database")
+        stub_pipeline(runner, verdict_store:, executed: [executed_mutant(:killed)])
         allow(Henitai::Reporter).to receive(:run_all)
 
-        expect { runner.run }.to output(/could not record mutation history.*file is not a database/).to_stderr
+        expect { runner.run }.to output(/could not cache verdicts.*file is not a database/).to_stderr
         expect(Henitai::Reporter).to have_received(:run_all)
       end
     end
@@ -803,7 +776,7 @@ RSpec.describe Henitai::Runner do
         coverage_bootstrapper = instance_double(Henitai::CoverageBootstrapper)
         execution_engine = instance_double(Henitai::ExecutionEngine)
         integration = instance_double(Henitai::Integration::Rspec, test_files: [])
-        history_store = build_history_store
+        verdict_store = build_verdict_store
         result = build_result([])
         received_test_files = nil
 
@@ -814,7 +787,7 @@ RSpec.describe Henitai::Runner do
           static_filter:,
           execution_engine:,
           integration:,
-          history_store:
+          verdict_store:
         )
         allow(subject_resolver).to receive_messages(resolve_from_files: [subject], apply_pattern: [subject])
         allow(integration).to receive(:select_tests).with(subject).and_return(
@@ -851,7 +824,7 @@ RSpec.describe Henitai::Runner do
         coverage_bootstrapper = instance_double(Henitai::CoverageBootstrapper)
         execution_engine = instance_double(Henitai::ExecutionEngine)
         integration = instance_double(Henitai::Integration::Rspec, test_files: [])
-        history_store = build_history_store
+        verdict_store = build_verdict_store
         result = build_result([])
         received_test_files = :not_set
 
@@ -862,7 +835,7 @@ RSpec.describe Henitai::Runner do
           static_filter:,
           execution_engine:,
           integration:,
-          history_store:
+          verdict_store:
         )
         allow(subject_resolver).to receive(:resolve_from_files).and_return([])
         allow(coverage_bootstrapper).to receive(:ensure!) do |**kwargs|
@@ -896,7 +869,7 @@ RSpec.describe Henitai::Runner do
         static_filter = instance_double(Henitai::StaticFilter)
         execution_engine = instance_double(Henitai::ExecutionEngine)
         integration = instance_double(Henitai::Integration::Rspec, test_files: [])
-        history_store = build_history_store
+        verdict_store = build_verdict_store
         result = build_result([])
         calls = []
 
@@ -906,7 +879,7 @@ RSpec.describe Henitai::Runner do
           static_filter:,
           execution_engine:,
           integration:,
-          history_store:
+          verdict_store:
         )
         allow(subject_resolver).to receive(:resolve_from_files) do |paths|
           calls << paths
@@ -938,7 +911,7 @@ RSpec.describe Henitai::Runner do
         static_filter = instance_double(Henitai::StaticFilter)
         execution_engine = instance_double(Henitai::ExecutionEngine)
         integration = instance_double(Henitai::Integration::Rspec, test_files: [])
-        history_store = build_history_store
+        verdict_store = build_verdict_store
         result = build_result([])
         calls = []
 
@@ -948,7 +921,7 @@ RSpec.describe Henitai::Runner do
           static_filter:,
           execution_engine:,
           integration:,
-          history_store:
+          verdict_store:
         )
         allow(subject_resolver).to receive(:resolve_from_files) do |paths|
           calls << paths
@@ -983,7 +956,7 @@ RSpec.describe Henitai::Runner do
         static_filter = instance_double(Henitai::StaticFilter)
         execution_engine = instance_double(Henitai::ExecutionEngine)
         integration = instance_double(Henitai::Integration::Rspec, test_files: [])
-        history_store = build_history_store
+        verdict_store = build_verdict_store
         result = build_result([])
         calls = []
 
@@ -993,7 +966,7 @@ RSpec.describe Henitai::Runner do
           static_filter:,
           execution_engine:,
           integration:,
-          history_store:
+          verdict_store:
         )
         allow(subject_resolver).to receive(:resolve_from_files) do |paths|
           calls << paths
@@ -1025,7 +998,7 @@ RSpec.describe Henitai::Runner do
         static_filter = instance_double(Henitai::StaticFilter)
         execution_engine = instance_double(Henitai::ExecutionEngine)
         integration = instance_double(Henitai::Integration::Rspec, test_files: [])
-        history_store = build_history_store
+        verdict_store = build_verdict_store
         result = build_result([])
 
         allow(runner).to receive_messages(
@@ -1034,7 +1007,7 @@ RSpec.describe Henitai::Runner do
           static_filter:,
           execution_engine:,
           integration:,
-          history_store:
+          verdict_store:
         )
         allow(subject_resolver).to receive(:resolve_from_files).and_return([])
         allow(mutant_generator).to receive(:generate).and_return([])
@@ -1064,7 +1037,7 @@ RSpec.describe Henitai::Runner do
         static_filter = instance_double(Henitai::StaticFilter)
         execution_engine = instance_double(Henitai::ExecutionEngine)
         integration = instance_double(Henitai::Integration::Rspec, test_files: [])
-        history_store = build_history_store
+        verdict_store = build_verdict_store
         result = build_result([])
 
         allow(runner).to receive_messages(
@@ -1073,7 +1046,7 @@ RSpec.describe Henitai::Runner do
           static_filter:,
           execution_engine:,
           integration:,
-          history_store:
+          verdict_store:
         )
         allow(subject_resolver).to receive(:resolve_from_files).and_return([])
         allow(mutant_generator).to receive(:generate).and_return([])
@@ -1103,7 +1076,7 @@ RSpec.describe Henitai::Runner do
         static_filter = instance_double(Henitai::StaticFilter)
         execution_engine = instance_double(Henitai::ExecutionEngine)
         integration = instance_double(Henitai::Integration::Rspec, test_files: [])
-        history_store = build_history_store
+        verdict_store = build_verdict_store
         result = build_result([])
 
         allow(runner).to receive_messages(
@@ -1112,7 +1085,7 @@ RSpec.describe Henitai::Runner do
           static_filter:,
           execution_engine:,
           integration:,
-          history_store:
+          verdict_store:
         )
         allow(subject_resolver).to receive(:resolve_from_files).and_return([])
         allow(mutant_generator).to receive(:generate).and_return([])
@@ -1142,7 +1115,7 @@ RSpec.describe Henitai::Runner do
         static_filter = instance_double(Henitai::StaticFilter)
         execution_engine = instance_double(Henitai::ExecutionEngine)
         integration = instance_double(Henitai::Integration::Rspec, test_files: [])
-        history_store = build_history_store
+        verdict_store = build_verdict_store
         result = build_result([])
         received_config = nil
 
@@ -1152,7 +1125,7 @@ RSpec.describe Henitai::Runner do
           static_filter:,
           execution_engine:,
           integration:,
-          history_store:
+          verdict_store:
         )
         allow(subject_resolver).to receive(:resolve_from_files).and_return([])
         allow(mutant_generator).to receive(:generate).and_return([])
@@ -1192,7 +1165,7 @@ RSpec.describe Henitai::Runner do
         static_filter = instance_double(Henitai::StaticFilter)
         execution_engine = instance_double(Henitai::ExecutionEngine)
         integration = instance_double(Henitai::Integration::Rspec, test_files: [])
-        history_store = build_history_store
+        verdict_store = build_verdict_store
         result = build_result([])
         captured = nil
 
@@ -1202,7 +1175,7 @@ RSpec.describe Henitai::Runner do
           static_filter:,
           execution_engine:,
           integration:,
-          history_store:
+          verdict_store:
         )
         allow(subject_resolver).to receive(:resolve_from_files).and_return([])
         allow(mutant_generator).to receive(:generate).and_return([])
@@ -1342,7 +1315,7 @@ RSpec.describe Henitai::Runner do
         static_filter = instance_double(Henitai::StaticFilter)
         execution_engine = instance_double(Henitai::ExecutionEngine)
         integration = instance_double(Henitai::Integration::Rspec, test_files: [])
-        history_store = build_history_store
+        verdict_store = build_verdict_store
         result = build_result([])
         calls = []
 
@@ -1353,7 +1326,7 @@ RSpec.describe Henitai::Runner do
           static_filter:,
           execution_engine:,
           integration:,
-          history_store:
+          verdict_store:
         )
         allow(diff_analyzer).to receive(:changed_files_since) do |ref|
           calls << { since: ref }
@@ -1401,7 +1374,7 @@ RSpec.describe Henitai::Runner do
 
         allow(Henitai::GitDiffAnalyzer).to receive(:new).and_return(diff_analyzer)
         allow(diff_analyzer).to receive_messages(changed_files_since: [], working_tree_changed_files: ["lib/sample.rb"])
-        collaborators = stub_pipeline(runner, history_store: build_history_store)
+        collaborators = stub_pipeline(runner, verdict_store: build_verdict_store)
 
         runner.run
 
@@ -1429,7 +1402,7 @@ RSpec.describe Henitai::Runner do
         allow(per_test_coverage).to receive(:source_files_covered_by) do |path|
           path.end_with?("spec/sample_spec.rb") ? [File.expand_path("lib/sample.rb")] : []
         end
-        collaborators = stub_pipeline(runner, history_store: build_history_store)
+        collaborators = stub_pipeline(runner, verdict_store: build_verdict_store)
         allow(runner).to receive(:source_selection_coverage).and_return(per_test_coverage)
 
         runner.run
@@ -1457,7 +1430,7 @@ RSpec.describe Henitai::Runner do
         static_filter = instance_double(Henitai::StaticFilter)
         execution_engine = instance_double(Henitai::ExecutionEngine)
         integration = instance_double(Henitai::Integration::Rspec, test_files: [])
-        history_store = build_history_store
+        verdict_store = build_verdict_store
         result = build_result([])
         alpha = build_subject("Sample#alpha", source_file: "lib/sample.rb")
         beta = build_subject("Sample#beta", source_file: "lib/sample.rb")
@@ -1470,7 +1443,7 @@ RSpec.describe Henitai::Runner do
           static_filter:,
           execution_engine:,
           integration:,
-          history_store:
+          verdict_store:
         )
         allow(subject_resolver).to receive(:resolve_from_files).and_return([alpha, beta, other])
         pattern_calls = []
@@ -1579,7 +1552,7 @@ RSpec.describe Henitai::Runner do
         report_path = write_survivor_report_with_recipe(dir, mutant)
         config = build_config(includes: [dir], reporters: [], reports_dir: File.join(dir, "reports"))
         runner = described_class.new(config:, survivors_from: report_path, mode: { force: true })
-        pipeline = stub_pipeline(runner, history_store: build_history_store, generated: [mutant])
+        pipeline = stub_pipeline(runner, verdict_store: build_verdict_store, generated: [mutant])
         allow(Henitai::Reporter).to receive(:run_all)
 
         runner.run
@@ -1610,11 +1583,11 @@ RSpec.describe Henitai::Runner do
       static_filter    = instance_double(Henitai::StaticFilter)
       execution_engine = instance_double(Henitai::ExecutionEngine)
       integration      = instance_double(Henitai::Integration::Rspec, test_files: [])
-      history_store    = build_history_store
+      verdict_store    = build_verdict_store
 
       allow(runner).to receive_messages(
         subject_resolver:, mutant_generator:, static_filter:,
-        execution_engine:, integration:, history_store:
+        execution_engine:, integration:, verdict_store:
       )
       allow(subject_resolver).to receive_messages(resolve_from_files: [], apply_pattern: [])
       allow(mutant_generator).to receive(:generate).and_return([])
@@ -1849,8 +1822,6 @@ RSpec.describe Henitai::Runner do
       config = build_config(reporters: ["terminal"])
       runner = described_class.new(config:)
       result = build_result([])
-      history = instance_double(Henitai::MutantHistoryStore)
-      allow(runner).to receive(:history_store).and_return(history)
       allow(Henitai::Reporter).to receive(:run_all)
 
       runner.send(:report, result)
@@ -1858,8 +1829,7 @@ RSpec.describe Henitai::Runner do
       expect(Henitai::Reporter).to have_received(:run_all).with(
         names: ["terminal"],
         result:,
-        config:,
-        history_store: history
+        config:
       )
     end
   end

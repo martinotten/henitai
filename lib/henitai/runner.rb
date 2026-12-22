@@ -1,7 +1,5 @@
 # frozen_string_literal: true
 
-require "securerandom"
-
 module Henitai
   # Orchestrates the full mutation testing pipeline.
   #
@@ -35,7 +33,7 @@ module Henitai
     attr_reader :config, :result
 
     # @param mode [Hash] execution-mode flags: +dry_run:+ stops before Gate 4,
-    #   +incremental:+ reuses still-valid Killed verdicts from history,
+    #   +incremental:+ reuses still-valid verdicts of earlier runs,
     #   +force:+ disables the verdict reuse that survivor reruns apply.
     # +deps+ is assigned in the body, not defaulted in the signature: the
     # default needs @config, and `config:` itself defaults to a load.
@@ -85,7 +83,7 @@ module Henitai
     end
 
     # Dry run stops before Gate 4: prints the post-filter listing and returns
-    # a Result without executing mutants, persisting history or running the
+    # a Result without executing mutants, caching verdicts or running the
     # configured reporters. Gate 0 and lock coordination may still write under
     # reports_dir.
     def dry_run_result(mutants, started_at, finished_at)
@@ -125,7 +123,7 @@ module Henitai
 
     # Verdict reuse (opt-in `--incremental`; always for `--survivors-from`
     # reruns, where it runs on the selected survivors): still-valid Killed and
-    # Survived verdicts from the history store are marked with their stored
+    # Survived verdicts from the verdict store are marked with their stored
     # status + from_cache before execution. It runs after the coverage
     # bootstrap join in mutants_for, so the live per-test map it reads is never
     # mid-write.
@@ -159,10 +157,10 @@ module Henitai
 
     # The engine has torn its children down by now. Whatever the observers
     # still buffer is written, so `--incremental` can resume (ADR-19); the
-    # aborted run itself gets no history record.
+    # aborted run gets no end-of-run write.
     def save_interrupted_progress
       flush_progress
-      saved = history_checkpointer&.committed || 0
+      saved = verdict_checkpointer&.committed || 0
       warn "henitai: interrupted; #{saved} verdicts saved, resume with --incremental"
     end
 
@@ -174,31 +172,20 @@ module Henitai
     end
 
     def report(result)
-      Reporter.run_all(names: config.reporters, result:, config:, history_store:)
+      Reporter.run_all(names: config.reporters, result:, config:)
     end
 
-    # History is an auxiliary trend artifact: a corrupt or locked database
-    # must not discard the run's verdicts, so the reports are still written.
-    def persist_history(result, recorded_at)
-      history_store.record(
-        result,
-        version: Henitai::VERSION,
-        recorded_at:,
-        operators: config.operators,
-        full_scan: full_mutant_set?,
-        run_id:
-      )
+    # The store is only a cache: a corrupt or locked database must not discard
+    # the run's verdicts, so the reports are still written.
+    def record_verdicts(result, recorded_at)
+      verdict_store.record(result, recorded_at:)
     rescue StandardError => e
-      warn "henitai: could not record mutation history (#{e.class}: #{e.message}); reports are still written"
+      warn "henitai: could not cache verdicts (#{e.class}: #{e.message}); reports are still written"
     end
-
-    # A sampled run generates a fraction of each subject's mutants, so it
-    # cannot stand as evidence that the ones it omitted no longer exist.
-    def full_mutant_set? = config.respond_to?(:sampling) && config.sampling.to_h[:ratio].nil?
 
     def build_result(mutants, started_at, finished_at)
       @result = build_result_object(mutants, started_at, finished_at)
-      persist_history(@result, finished_at)
+      record_verdicts(@result, finished_at)
       report(@result)
       @result
     end
@@ -264,7 +251,7 @@ module Henitai
     def coverage_bootstrapper = deps.coverage_bootstrapper
     def integration = deps.integration
     def operators = deps.operators
-    def history_store = deps.history_store
+    def verdict_store = deps.verdict_store
     def per_test_coverage = deps.per_test_coverage
     def source_selection_coverage = deps.source_selection_coverage
     def source_provider = deps.source_provider
@@ -274,16 +261,14 @@ module Henitai
     def progress_reporter
       return @progress_reporter if defined?(@progress_reporter)
 
-      @progress_reporter = deps.progress_reporter(full_run: full_run?, history_checkpointer:)
+      @progress_reporter = deps.progress_reporter(full_run: full_run?, verdict_checkpointer:)
     end
 
-    def history_checkpointer
-      return @history_checkpointer if defined?(@history_checkpointer)
+    def verdict_checkpointer
+      return @verdict_checkpointer if defined?(@verdict_checkpointer)
 
-      @history_checkpointer = deps.history_checkpointer(run_id:)
+      @verdict_checkpointer = deps.verdict_checkpointer
     end
-
-    def run_id = @run_id ||= SecureRandom.uuid
 
     def source_files
       @source_files ||= source_file_selection.call

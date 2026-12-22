@@ -10,7 +10,7 @@ require "yaml"
 # Property check for verdict reuse (WS5): on a scratch copy of the oracle
 # corpus, a scripted sequence of edits is applied. After every edit an
 # `--incremental` run of the evolving project must produce exactly the
-# verdicts of a fresh, history-free full run of the same tree.
+# verdicts of a fresh, store-free full run of the same tree.
 module OracleReuse
   ROOT = File.expand_path(File.join(__dir__, "..", "spec", "fixtures", "oracle"))
   HENITAI_ROOT = File.expand_path(File.join(__dir__, ".."))

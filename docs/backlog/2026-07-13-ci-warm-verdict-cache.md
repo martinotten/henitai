@@ -9,7 +9,7 @@ ADR-11) made `--incremental` skip both killed and survived verdicts.
 ## Summary
 
 The CI mutation gate currently starts cold on every run: no
-`reports/mutation-history.sqlite3`, so `--incremental` has nothing to
+`reports/henitai.sqlite3`, so `--incremental` has nothing to
 reuse and every in-scope mutant executes. Locally a warm cache turns a
 7s scoped run into 0.29s; CI should get the same effect. Two candidate
 mechanisms: commit the warm data to the repo, or use `actions/cache`.
@@ -18,17 +18,17 @@ mechanisms: commit the warm data to the repo, or use `actions/cache`.
 
 ### Option A — `actions/cache` (recommended)
 
-Cache `reports/mutation-history.sqlite3` keyed by branch with fallback to
+Cache `reports/henitai.sqlite3` keyed by branch with fallback to
 the main-branch cache:
 
 ```yaml
 - uses: actions/cache@v4
   with:
-    path: reports/mutation-history.sqlite3
-    key: henitai-history-${{ github.ref_name }}-${{ github.sha }}
+    path: reports/henitai.sqlite3
+    key: henitai-verdicts-${{ github.ref_name }}-${{ github.sha }}
     restore-keys: |
-      henitai-history-${{ github.ref_name }}-
-      henitai-history-main-
+      henitai-verdicts-${{ github.ref_name }}-
+      henitai-verdicts-main-
 ```
 
 - Correctness is carried by the fingerprints, not the cache freshness:
@@ -44,7 +44,7 @@ the main-branch cache:
 
 ### Option B — commit warm data to the repo
 
-Commit `reports/mutation-history.sqlite3` (or an exported subset) after
+Commit `reports/henitai.sqlite3` (or an exported subset) after
 full main runs, e.g. via a bot commit or release step.
 
 - Pro: deterministic, survives cache eviction, also warms fresh clones
@@ -73,7 +73,7 @@ if cache eviction proves painful in practice.
 ## Acceptance
 
 - PR CI mutation gate reuses verdicts from the most recent main run
-  (log line `N of M verdicts reused from history (K killed, S survived)`
+  (log line `N of M verdicts reused from earlier runs (K killed, S survived)`
   with N > 0 on a doc-only change).
 - Cold cache (evicted) degrades gracefully to a full run, exit codes
   unchanged.

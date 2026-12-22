@@ -14,7 +14,7 @@ module Henitai
   # group's first detection (ADR-19); the scheduler runs it as a control job
   # (`SlotScheduler::ControlSlots`, ADR-20).
   #
-  # Verdicts reused from history are left alone: they were not produced by
+  # Verdicts reused from the verdict store are left alone: they were not produced by
   # this run's activation.
   class ControlRun
     DETECTED = %i[killed timeout runtime_error].freeze

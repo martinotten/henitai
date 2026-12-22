@@ -14,7 +14,7 @@ RSpec.describe Henitai::IncrementalFilter do
   end
 
   def build_store(verdicts)
-    store = instance_double(Henitai::MutantHistoryStore)
+    store = instance_double(Henitai::VerdictStore)
     allow(store).to receive(:verdict_for) { |stable_id| verdicts[stable_id] }
     store
   end
@@ -29,7 +29,7 @@ RSpec.describe Henitai::IncrementalFilter do
 
   def build_filter(store, coverage = nil, context_sha: recorded_context_sha)
     described_class.new(
-      history_store: store,
+      verdict_store: store,
       per_test_coverage: coverage,
       reuse_context: Struct.new(:fingerprint).new(context_sha)
     )
@@ -215,7 +215,7 @@ RSpec.describe Henitai::IncrementalFilter do
     Dir.mktmpdir do |dir|
       source, = write_workspace(dir)
       mutant = build_mutant(stable_id: "abc", source_file: source, status: :ignored)
-      store = instance_double(Henitai::MutantHistoryStore)
+      store = instance_double(Henitai::VerdictStore)
 
       build_filter(store).apply([mutant])
 

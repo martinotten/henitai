@@ -454,7 +454,7 @@ RSpec.describe Henitai::Result do
     expect(schema[:files][file][:mutants].first.key?(:statusReason)).to be(false)
   end
 
-  it "serialises fromCache for verdicts reused from history" do
+  it "serialises fromCache for verdicts reused from earlier runs" do
     mutant = build_mutant(status: :killed)
     mutant.from_cache = true
     schema = result([mutant]).to_stryker_schema

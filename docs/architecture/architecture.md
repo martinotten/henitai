@@ -144,7 +144,7 @@ directly rather than a first-class profile object:
 |---|---|---|
 | dev-fast | local feedback while editing code | incremental analysis, strict filtering, minimal mutant count |
 | ci-pr | pull request validation | phase gates, sampling, focused test execution |
-| ci-nightly | deeper scheduled runs | broader coverage, more mutants, latent tracking |
+| ci-nightly | deeper scheduled runs | broader coverage, more mutants |
 | full | release or research runs | complete mutation set, fewer shortcuts |
 
 The canonical operator model is three nested sets, `light` ⊂ `full` ⊂ `hard`, selected by `mutation.operators`:
@@ -184,7 +184,7 @@ The system is organized into the following main parts:
 | Execution engine | Run the relevant tests in isolated processes | pipeline execution engine, integration adapters |
 | Result analysis | Classify outcomes, compute scores, preserve statuses | `lib/henitai/result.rb`, result collector |
 | Reporters | Emit terminal, JSON, HTML, and dashboard outputs; keep live progress separate from captured child logs | `lib/henitai/reporter/*` |
-| Persistence | Track history and latent-mutant data across runs | `lib/henitai/mutant_history_store.rb` (SQLite-backed) |
+| Verdict cache | Keep reusable verdicts across runs | `lib/henitai/verdict_store.rb` (SQLite-backed), `lib/henitai/verdict_checkpointer.rb` |
 | Report coordination | Fail fast when a run or clean command already owns the configured reports directory | `lib/henitai/reports_directory_lock.rb` |
 
 ### 5.2 Important Interfaces
@@ -259,7 +259,7 @@ The implementation maps onto the following module layout:
 - `lib/henitai/static_filter.rb`
 - `lib/henitai/equivalence_detector.rb`
 - `lib/henitai/test_prioritizer.rb`
-- `lib/henitai/mutant_history_store.rb`
+- `lib/henitai/verdict_store.rb`
 - `lib/henitai/coverage_formatter.rb`
 - `lib/henitai/integration.rb`
 - `lib/henitai/reporter/`
@@ -277,7 +277,7 @@ The implementation maps onto the following module layout:
 6. A small mutant subset is executed in isolated worker processes.
 7. The terminal report highlights only the meaningful survivors.
 8. If the developer provides `--survivors-from`, Henitai loads a prior JSON report, filters the current mutants to the survivor subset, and labels the run as partial so threshold checks and trend analytics are not treated as full-run results. The selected survivors then pass through the same content-fingerprint reuse rules as `--incremental` (section 8.11), always: only survivors whose subject source, covering tests and reuse context are unchanged are skipped (`fromCache`); new or edited tests and helpers force a re-run. Report contents supply survivor IDs for selection, and the current project supplies the activation source (ADR-09). When the report is a canonical report, the run follows its `sessionId` to the session snapshot only if every file entry carries that `sessionId`.
-9. If the developer provides `--incremental`, still-valid Killed and Survived verdicts from the history store are reused instead of re-executed (section 8.11); the terminal summary reports the reused split and an executed-only score line.
+9. If the developer provides `--incremental`, still-valid Killed and Survived verdicts from the verdict store are reused instead of re-executed (section 8.11); the terminal summary reports the reused split and an executed-only score line.
 
 ### 6.2 Pull Request Run
 
@@ -296,8 +296,7 @@ The implementation maps onto the following module layout:
 1. More subjects are included than in PR mode.
 2. Sampling is reduced or disabled.
 3. Additional operator families may be enabled.
-4. Latent-mutant tracking stores historical status changes.
-5. Trend reports are derived from the persisted history.
+4. Verdicts that no run has confirmed for 90 days are deleted from the verdict store.
 
 ## 7. Deployment View
 
@@ -310,7 +309,7 @@ Henitai does not require a dedicated service runtime. The deployment is usually 
 | CI runner | repository checkout, environment variables, test artifacts, JSON/HTML reports |
 | Optional dashboard | external Stryker Dashboard instance or hosted service |
 
-Latent-mutant persistence uses a local SQLite file (`mutation-history.sqlite3`) in the reports directory. No external service is required. Team-wide analytics or dashboard integration would require an additional transport layer, which remains out of scope.
+The verdict cache is a local SQLite file (`henitai.sqlite3`) in the reports directory. No external service is required. Team-wide analytics or dashboard integration would require an additional transport layer, which remains out of scope.
 
 ## 8. Crosscutting Concepts
 
@@ -636,15 +635,13 @@ Test instability is handled conservatively:
 - the end of the run reports the flaky tests and the number of re-checked kills
 - unknown or flaky outcomes must be surfaced, not hidden
 
-### 8.7 Latent Mutant Tracking
+### 8.7 Verdict Store
 
-Persistent mutant history allows a mutant that survives now but disappears in a later run to be classified as latent. This is useful for trend analysis but is kept strictly separate from the core pass/fail result model.
+`VerdictStore` is the cache behind `--incremental`, `--survivors-from` and resumed runs (section 8.11), in a local SQLite database (`henitai.sqlite3`). Each mutant is identified by a stable SHA256 hash of its expression, operator, description, location, and mutation signature, so that identity survives across runs even when line numbers shift.
 
-`MutantHistoryStore` provides this persistence using a local SQLite database (`mutation-history.sqlite3`). Each mutant is identified by a stable SHA256 hash of its expression, operator, description, location, and mutation signature so that identity survives across runs even when line numbers shift. The store records status transitions per run in a `status_history` column and tracks `days_alive` for survived mutants. All writes use SQLite transactions for consistency.
+The `verdicts` table holds a row for a mutant only while its latest verdict is reusable: Killed or Survived, with a subject hash and a fingerprint of the covering tests that includes the `ReuseContext`. Any other outcome deletes the row, so an older verdict cannot outlive it. A cache hit keeps its fingerprints and counts as confirmed. An authoritative run deletes verdicts that no run has confirmed for 90 days; scoped runs delete nothing, because they say nothing about the mutants they did not generate.
 
-The store is intentionally lightweight and file-based: no external service, no migration tool, inspectable with standard SQLite clients.
-
-Beyond trend analytics, the store doubles as the verdict cache for `--incremental` (section 8.11): two nullable columns (`subject_source_hash`, `covered_tests_fingerprint`) are populated for Killed and Survived rows and carried forward for cache-hit mutants that were never executed in the current run. Every cached Killed/Survived verdict also stores the `ReuseContext` fingerprint inside `covered_tests_fingerprint`; legacy rows without it stay unreusable. The store keys mutants by `Mutant#stable_id`, and appends a trend `runs` row only for authoritative runs — not for `--since`, subject-scoped or survivor-rerun results.
+Every write is one transaction and waits up to two seconds for another connection's lock. The file is a cache: deleting it costs one full run and nothing else.
 
 ### 8.8 Report Formats
 
@@ -653,16 +650,12 @@ The reporting stack is layered:
 - canonical machine-readable JSON (`mutation-report.json`)
 - terminal summary
 - standalone HTML via mutation-testing-elements (`mutation-report.html`)
-- persistent SQLite history (`mutation-history.sqlite3`)
-- JSON trend export from the history store (`mutation-history.json`)
 - optional dashboard upload
 - optional review feedback in pull requests
 
 The JSON report is the primary contract. HTML and terminal output are derived from it, and dashboard upload is a transport concern rather than a separate result model. Live terminal progress is intentionally separate from child stdout/stderr, which is captured per scenario and surfaced only as a failure tail or explicit verbose output.
 
 By default, all report files are written to a `reports/` subdirectory; callers can override the base directory via `reports_dir` in `.henitai.yml`. The per-test coverage file (`henitai_per_test.json`) is written to the same directory and is propagated to forked child processes via the `HENITAI_REPORTS_DIR` environment variable.
-
-The `mutation-history.json` export is generated from the SQLite store at the end of each run and contains the accumulated status history per mutant, suitable for trend dashboards or external analysis without requiring direct SQLite access.
 
 The expected JSON shape follows the Stryker ecosystem conventions:
 
@@ -735,15 +728,15 @@ The reuse rules exploit an asymmetry in monotonicity:
 - **Killed is monotone**: an unchanged killing test still kills. A Killed verdict is reused when the subject's source hash and every recorded covering test file are byte-identical to what was recorded, and the reuse context is unchanged.
 - **Survived is not monotone**: a new or edited test can kill a previous survivor. A Survived verdict is additionally gated on the **live covering set** — the set of test files whose current per-test coverage intersects the mutant's line range must equal the recorded set in membership and content — - **Both kinds** require the same **reuse context** (`ReuseContext`): a run-level fingerprint of the dependency files that influence test behavior but never appear in a covering set (spec/rails helpers, `spec/support/**`, fixtures, factories, `Gemfile.lock`, `.henitai.yml`, `.rspec`), the henitai version, the integration, the operator set, `test_excludes` and `coverage_criteria`. A helper edit therefore invalidates Killed verdicts too. Rows recorded without a context are never reused.
 
-`--survivors-from` matches survivor IDs against currently generated mutants and feeds them through the same `IncrementalFilter`. Gate 1 (source selection) owns its own per-test coverage instance, so reuse and history read the post-bootstrap per-test map. `rake oracle:reuse` verifies the property: after scripted edits (source, new test, helper, configuration) the `--incremental` verdicts must equal a fresh full run.
+`--survivors-from` matches survivor IDs against currently generated mutants and feeds them through the same `IncrementalFilter`. Gate 1 (source selection) owns its own per-test coverage instance, so the filter and the verdict store read the post-bootstrap per-test map. `rake oracle:reuse` verifies the property: after scripted edits (source, new test, helper, configuration) the `--incremental` verdicts must equal a fresh full run.
 
-**Resumable runs (ADR-19).** `HistoryCheckpointer` is a progress observer behind the `ControlGate`: it writes final verdicts into the history store in batches during Gate 4, one atomic transaction per batch, with signals deferred while it writes. Each history entry carries the run's `runId`, so a checkpoint and the end-of-run write of the same run produce one entry per mutant; only the end-of-run write of an authoritative run adds a `runs` row. `ExecutionProvenance` records size and mtime of every file the run may parse, load or execute before Gate 1; a verdict is fingerprinted only while its files still match that record. A kill whose flaky retry a shutdown cut short is never cached. On INT/TERM/HUP the worker runner drains its children and raises `Interrupt`; `Runner` flushes every observer, reports how many verdicts were saved, and re-raises. `rake oracle:resume` interrupts real runs with each signal, for one and two jobs, with and without the fork server, and requires the `--incremental` resume to equal a fresh run.
+**Resumable runs (ADR-19).** `VerdictCheckpointer` is a progress observer behind the `ControlGate`: it writes final verdicts into the verdict store in batches during Gate 4, one atomic transaction per batch, with signals deferred while it writes. The end-of-run write repeats them, so the final state wins; there is one row per mutant either way. `ExecutionProvenance` records size and mtime of every file the run may parse, load or execute before Gate 1; a verdict is fingerprinted only while its files still match that record. A kill whose flaky retry a shutdown cut short is never cached. On INT/TERM/HUP the worker runner drains its children and raises `Interrupt`; `Runner` flushes every observer, reports how many verdicts were saved, and re-raises. `rake oracle:resume` interrupts real runs with each signal, for one and two jobs, with and without the fork server, and requires the `--incremental` resume to equal a fresh run.
 
-Every doubt resolves to re-execution: missing or empty per-test map, integrations without per-test coverage support, ambiguous stable ids, legacy history rows, timeout/error verdicts, and any fingerprint read failure. `--force` bypasses reuse entirely.
+Every doubt resolves to re-execution: missing or empty per-test map, integrations without per-test coverage support, ambiguous stable ids, timeout/error verdicts, and any fingerprint read failure. `--force` bypasses reuse entirely.
 
 Soundness rests on the per-test map being a complete over-approximation of reachability. The collector therefore uses count-delta attribution (every test whose run increments a line's hit count is credited, not just the first toucher), and coverage freshness watches the dependency file set as well: edits via mtime, deletions via a recorded path manifest (`henitai_dependency_manifest.json`) compared against disk. Generated artifact trees inside fixture projects are excluded from the dependency scan only on **evidence** of actual output (`GeneratedArtifacts`: known artifact files such as `.resultset.json` or `mutation-report.json`, per-mutant entries in `mutation-logs/`); a conventionally named directory without evidence stays in the scan, because wrongly excluding a real dependency would let an obsolete Survived verdict be reused.
 
-Reused mutants stay visible: `fromCache: true` beside `stableId` in the JSON report, a `N of M verdicts reused from history (K killed, S survived)` terminal line, and an executed-only MS/MSI line so cached verdicts are never mistaken for fresh results. Documented blindness (accepted, mirrors Stryker): non-subject production files in the call graph, test order/seed effects on state-leaking tests, and environment drift not reflected in the fingerprinted files.
+Reused mutants stay visible: `fromCache: true` beside `stableId` in the JSON report, a `N of M verdicts reused from earlier runs (K killed, S survived)` terminal line, and an executed-only MS/MSI line so cached verdicts are never mistaken for fresh results. Documented blindness (accepted, mirrors Stryker): non-subject production files in the call graph, test order/seed effects on state-leaking tests, and environment drift not reflected in the fingerprinted files.
 
 Mutant activation covers `module_function` subjects: `module_function` copies the private instance method onto the module's singleton, and re-defining the method only replaces the instance side, so the activator re-runs `module_function` for the injected method when the pre-injection shape proves such a copy — without this, every mutant in a `module_function` module falsely survives. A re-evaluated `def` is public, so the activator also reads the method's visibility before injection and restores it afterwards.
 
@@ -769,6 +762,7 @@ Mutant activation covers `module_function` subjects: `module_function` copies th
 | Supported Ruby range starts at 3.3.6 (ADR-16) | keep `>= 4.0.0` as policy; relax to `>= 3.3.0`; relax to `>= 3.4.0` | superseded by ADR-17 | henitai runs inside the target project's process, so the floor decides who can be mutation-tested at all; measurement showed one 4.0-only API (`Enumerable#rfind`, introduced by RuboCop's own `TargetRubyVersion: 4.0`), and 3.3.6 is the version actually verified green |
 | Version support lifecycle for Ruby and Rails (ADR-17) | fixed version list maintained by hand; support only non-EOL versions; full Ruby × Rails cross product | accepted (implementation pending) | supported, grace (EOL + 1 year, tested but not guaranteed) and dropped states apply to Ruby and Rails alike; the floor moves to 3.3.0 and stays exercised in CI; new versions enter and EOL versions leave a generated matrix automatically |
 | Resumable runs through history checkpoints (ADR-19) | persist mid-run kills as "control pending"; resume from the partial JSON report | accepted | final verdicts only: the control runs at a group's first detection, so checkpoints never hold an unverified kill, and fingerprints are bound to the inputs that actually ran |
+| The database is a verdict cache, not a history (ADR-21) | keep the status history and build a trend command on it | accepted, being implemented | nothing read the history back, it grew with every run, and trends per file replace it (ADR-22) |
 | One mutant execution driver (ADR-20) | keep a synchronous driver for `jobs: 1` | accepted | every execution feature had been built twice; `jobs` is a slot count, the fork server the only mode switch |
 
 Formal ADRs live in `docs/architecture/adr/` and use the same English terminology.
@@ -850,7 +844,7 @@ CI and developer-feedback features:
 - sampling and test prioritization via `TestPrioritizer` with path normalization and this run's kill counts (`KillHistory`)
 - parallel execution via an event-loop process scheduler with configurable `jobs`
 - flaky-test mitigation: opt-in `flaky_detection` baseline, kill re-checks bounded by `max_flaky_retries`
-- latent-mutant tracking via `MutantHistoryStore` (SQLite) and `mutation-history.json` trend export
+- verdict cache for incremental and resumed runs via `VerdictStore` (SQLite)
 - conservative equivalence detection via `EquivalenceDetector` (arithmetic neutral-element heuristics)
 - HTML reporter implemented (was stub)
 - `define_method`-based subject detection

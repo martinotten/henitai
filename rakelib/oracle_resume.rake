@@ -10,9 +10,9 @@ require "yaml"
 # End-to-end check for resumable runs (ADR-19, plan step 8): a run of the
 # oracle corpus is interrupted by a real signal once it has checkpointed
 # some verdicts, then resumed with `--incremental`. The interrupted run must
-# leave a consistent history without a trend row, no process behind and a
-# resume hint; the resumed run must reuse verdicts and produce exactly the
-# verdicts of a fresh, history-free run of the same tree.
+# leave a consistent verdict store, no process behind and a resume hint; the
+# resumed run must reuse verdicts and produce exactly the verdicts of a fresh,
+# store-free run of the same tree.
 #
 # Every signal runs against every execution setting. Since ADR-20 there is
 # one driver, so the settings differ only in slot count and fork server.
@@ -24,7 +24,7 @@ module OracleResume
     "jobs 1 fork server" => { "mutation" => { "fork_server" => true } },
     "jobs 2 fork server" => { "jobs" => 2, "mutation" => { "fork_server" => true } }
   }.freeze
-  HISTORY = File.join("reports", "strong", "mutation-history.sqlite3")
+  VERDICTS = File.join("reports", "strong", "henitai.sqlite3")
   COMMITTED_BEFORE_SIGNAL = 10
   CHECKPOINTS = { "reports" => { "checkpoint_every" => 5 } }.freeze
   RUN_TIMEOUT = 300
@@ -43,22 +43,22 @@ module OracleResume
   PACE_SECONDS = "0.4"
 
   # One project copy, run until COMMITTED_BEFORE_SIGNAL verdicts are in the
-  # history, then signalled.
+  # store, then signalled.
   class InterruptedRun
     def initialize(project, signal)
       @project = project
       @signal = signal
     end
 
-    # @return [Hash] exit status, stderr, committed verdicts, trend rows,
-    #   integrity check result and leftover processes
+    # @return [Hash] exit status, stderr, committed verdicts, integrity
+    #   check result and leftover processes
     def call
       err_path = @project.path("interrupted.stderr")
       pid = spawn_henitai(err_path)
       committed = wait_for_checkpoints(pid)
       Process.kill(@signal, pid)
       _, status = Process.wait2(pid)
-      { status:, stderr: File.read(err_path), committed:, leftovers: leftover_processes, **history_state }
+      { status:, stderr: File.read(err_path), committed:, leftovers: leftover_processes, integrity: }
     end
 
     private
@@ -85,17 +85,15 @@ module OracleResume
     end
 
     def committed_verdicts
-      query("SELECT COUNT(*) FROM mutants").to_i
+      query("SELECT COUNT(*) FROM verdicts").to_i
     rescue StandardError
       0
     end
 
-    def history_state
-      { runs: query("SELECT COUNT(*) FROM runs").to_i, integrity: query("PRAGMA integrity_check") }
-    end
+    def integrity = query("PRAGMA integrity_check")
 
     def query(sql)
-      path = @project.path(HISTORY)
+      path = @project.path(VERDICTS)
       return nil unless File.exist?(path)
 
       require "sqlite3"
@@ -179,8 +177,7 @@ module OracleResume
       [
         ("exited successfully" if run[:status].success?),
         ("no resume hint on stderr" unless run[:stderr].include?("resume with --incremental")),
-        ("trend rows after the abort: #{run[:runs]}" unless run[:runs].zero?),
-        ("history integrity: #{run[:integrity]}" unless run[:integrity] == "ok"),
+        ("verdict store integrity: #{run[:integrity]}" unless run[:integrity] == "ok"),
         *run[:leftovers].map { |process| "process left behind: #{process}" }
       ].compact
     end
@@ -207,7 +204,7 @@ module OracleResume
     end
   end
 
-  # Fresh verdicts per tree: a history-free copy of the scenario's project,
+  # Fresh verdicts per tree: a store-free copy of the scenario's project,
   # cached by the tree's test files (edits change them).
   class FreshRuns
     def initialize(workdir)
@@ -227,7 +224,7 @@ module OracleResume
 
     def run_fresh(project)
       copy = project.copy_to(File.join(@workdir, "fresh-#{@cache.size}"))
-      FileUtils.rm_f(copy.path(HISTORY))
+      FileUtils.rm_f(copy.path(VERDICTS))
       copy.run_henitai.to_h { |mutant| [mutant.fetch("stableId"), mutant.fetch("status")] }
     end
   end

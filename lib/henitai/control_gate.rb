@@ -4,7 +4,7 @@ module Henitai
   # Holds a detected verdict back from the progress observers until a control
   # run has shown that the unmutated method passes the same tests (ADR-14,
   # ADR-19). Every verdict an observer sees is therefore final: the terminal,
-  # the report checkpoints and the history never see a detection that a later
+  # the report checkpoints and the verdict store never see a detection that a later
   # control would reclassify.
   #
   # One control runs per {ControlRun#group_key}; its outcome is memoized and

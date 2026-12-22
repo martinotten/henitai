@@ -120,7 +120,7 @@ module Henitai
     end
 
     # Scores over only the mutants actually executed this run — verdicts
-    # reused from the history store (`--incremental`) excluded. nil when
+    # reused from the verdict store (`--incremental`) excluded. nil when
     # nothing was reused: the combined scores already tell the whole story,
     # and reporters use nil to suppress the extra line.
     #
@@ -285,7 +285,7 @@ module Henitai
     end
 
     # Vendored extension field (like stableId): marks verdicts reused from
-    # the history store so reports stay honest about what actually executed.
+    # the verdict store so reports stay honest about what actually executed.
     def from_cache_for(mutant)
       return nil unless mutant.respond_to?(:from_cache?)
 
