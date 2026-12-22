@@ -1,7 +1,5 @@
 # frozen_string_literal: true
 
-require_relative "subject"
-
 module Henitai
   # Turns a list of source files into the subjects a run mutates, applying any
   # CLI subject patterns.
@@ -38,10 +36,9 @@ module Henitai
 
     def pattern_expressions = Array(@patterns).map(&:expression)
 
+    # Only an exact namespace can be the start of a nested one: "Foo*" and
+    # "Foo#bar" never are, so they need no check of their own.
     def hint_at_nested_namespaces(subjects, expression)
-      pattern = Subject.parse(expression)
-      return unless pattern.exact_namespace?
-
       nested = subjects.map(&:namespace).uniq.count { |name| name.to_s.start_with?("#{expression}::") }
       return if nested.zero?
 

@@ -306,7 +306,6 @@ module Henitai
     def initialize: (?expression: String, ?namespace: String, ?method_name: String, ?method_type: Symbol, ?source_location: Hash[Symbol, untyped], ?ast_node: untyped, ?lexical_scope: Array[String]?) -> void
     def expression: () -> String
     def wildcard?: () -> bool
-    def exact_namespace?: () -> bool
     def selects?: (Subject) -> bool
 
     private

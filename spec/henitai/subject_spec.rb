@@ -22,18 +22,15 @@ RSpec.describe Henitai::Subject do
     expect(subject.expression).to eq("Foo::Bar*")
   end
 
-  it "keeps a namespace without a wildcard apart from one with it", :aggregate_failures do
+  it "keeps a namespace without a wildcard apart from one with it" do
     exact = described_class.parse("Foo::Bar")
     wildcard = described_class.parse("Foo::Bar*")
 
-    expect([exact.expression, exact.exact_namespace?, exact.wildcard?]).to eq(["Foo::Bar", true, false])
-    expect([wildcard.exact_namespace?, wildcard.wildcard?]).to eq([false, true])
+    expect([exact.expression, exact.wildcard?, wildcard.wildcard?]).to eq(["Foo::Bar", false, true])
   end
 
-  it "treats a method expression as neither an exact namespace nor a wildcard" do
-    subject = described_class.parse("Foo::Bar#baz")
-
-    expect([subject.exact_namespace?, subject.wildcard?]).to eq([false, false])
+  it "does not treat a method expression as a wildcard" do
+    expect(described_class.parse("Foo::Bar#baz").wildcard?).to be(false)
   end
 
   describe "#selects?" do

@@ -62,11 +62,6 @@ module Henitai
       @recursive
     end
 
-    # "Foo": the class or module itself, without the namespaces below it.
-    def exact_namespace?
-      @method_name.nil? && !@recursive
-    end
-
     # Whether this subject, used as a pattern, selects +other+.
     def selects?(other)
       return expression == other.expression unless @method_name.nil?
