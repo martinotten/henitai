@@ -3,33 +3,33 @@
 require_relative "../verdict_fingerprint"
 
 module Henitai
-  class MutantHistoryStore
-    # Verdict-cache column handling for the incremental (`--incremental`)
-    # reuse feature. Mixed into {MutantHistoryStore}.
-    module VerdictCache
-      # The reusable verdicts: hashes are persisted for killed and survived
-      # mutants only; every other status stays NULL and always re-executes.
+  class VerdictStore
+    # The two fingerprints a cached verdict is bound to: the subject source and
+    # the covering tests. Mixed into {VerdictStore}. A nil among them means the
+    # verdict is not reusable.
+    module Fingerprints
+      # Every other status always re-executes.
       CACHEABLE_STATUSES = %w[killed survived].freeze
 
       private
 
       # Cache-hit mutants (from_cache) were never executed this run, so their
       # covered tests are unknown — carry the stored fingerprints forward
-      # instead of recomputing them from empty data (which would wipe them
-      # and silently disable reuse after one cached run).
-      def verdict_cache_bindings(mutant, existing_row)
+      # instead of recomputing them from empty data (which would drop
+      # the verdict after one cached run).
+      def fingerprints_for(mutant, existing_row)
         status = mutant.status.to_s
         return [nil, nil] unless CACHEABLE_STATUSES.include?(status)
-        return existing_cache_bindings(existing_row) if from_cache?(mutant)
+        return existing_fingerprints(existing_row) if from_cache?(mutant)
         return [nil, nil] if retry_cut_short?(mutant)
-        return killed_cache_bindings(mutant) if status == "killed"
+        return killed_fingerprints(mutant) if status == "killed"
 
-        survived_cache_bindings(mutant, existing_row)
+        survived_fingerprints(mutant, existing_row)
       end
 
-      def killed_cache_bindings(mutant)
+      def killed_fingerprints(mutant)
         tests = covered_tests_for(mutant)
-        executed_bindings(mutant, tests) do
+        executed_fingerprints(mutant, tests) do
           [
             VerdictFingerprint.subject_source_hash(mutant),
             VerdictFingerprint.tests_fingerprint(tests, context_sha: reuse_context&.fingerprint)
@@ -41,12 +41,12 @@ module Henitai
       # provenance reports them unchanged since the run's capture (ADR-19).
       # Checked before and after hashing, so an edit during hashing cannot
       # slip in either.
-      def executed_bindings(mutant, test_paths)
+      def executed_fingerprints(mutant, test_paths)
         paths = [subject_source_file(mutant), *Array(test_paths)].compact
         return [nil, nil] unless inputs_intact?(paths)
 
-        bindings = yield
-        inputs_intact?(paths) ? bindings : [nil, nil]
+        fingerprints = yield
+        inputs_intact?(paths) ? fingerprints : [nil, nil]
       end
 
       def inputs_intact?(paths) = provenance.nil? || provenance.intact?(paths)
@@ -61,27 +61,27 @@ module Henitai
       # which reflects selector fallback and test_excludes and would
       # permanently mismatch the live set. When the fingerprint cannot be
       # recomputed (no per-test map, recipe stubs without a source range),
-      # the previously stored bindings are kept, but only from a survived
+      # the previously stored fingerprints are kept, but only from a survived
       # row of the same subject source: a killed row's or an edited method's
       # fingerprints would vouch for a state this survivor never ran in.
-      def survived_cache_bindings(mutant, existing_row)
+      def survived_fingerprints(mutant, existing_row)
         tests = per_test_coverage&.tests_covering(mutant)
-        executed_bindings(mutant, tests) { survived_bindings(mutant, tests, existing_row) }
+        executed_fingerprints(mutant, tests) { recompute_survived(mutant, tests, existing_row) }
       end
 
-      def survived_bindings(mutant, tests, existing_row)
-        bindings = [
+      def recompute_survived(mutant, tests, existing_row)
+        fingerprints = [
           VerdictFingerprint.subject_source_hash(mutant),
           survived_tests_fingerprint(tests)
         ]
-        return bindings unless bindings.any?(&:nil?)
-        return [nil, nil] unless carry_survived_bindings?(bindings.first, existing_row)
+        return fingerprints unless fingerprints.any?(&:nil?)
+        return [nil, nil] unless carry_survived_fingerprints?(fingerprints.first, existing_row)
 
-        existing_cache_bindings(existing_row)
+        existing_fingerprints(existing_row)
       end
 
-      def carry_survived_bindings?(source_hash, existing_row)
-        return false unless existing_row && existing_row["current_status"] == "survived"
+      def carry_survived_fingerprints?(source_hash, existing_row)
+        return false unless existing_row && existing_row["status"] == "survived"
 
         source_hash.nil? || source_hash == existing_row["subject_source_hash"]
       end
@@ -92,7 +92,7 @@ module Henitai
         VerdictFingerprint.survivor_tests_fingerprint(tests, context_sha: reuse_context&.fingerprint)
       end
 
-      def existing_cache_bindings(existing_row)
+      def existing_fingerprints(existing_row)
         return [nil, nil] unless existing_row
 
         [existing_row["subject_source_hash"], existing_row["covered_tests_fingerprint"]]

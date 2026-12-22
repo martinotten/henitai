@@ -1,7 +1,7 @@
 # frozen_string_literal: true
 
 module Henitai
-  # Progress observer that checkpoints verdicts into the history store while
+  # Progress observer that checkpoints verdicts into the verdict store while
   # a run is in progress, so an aborted run can be resumed with
   # `--incremental` (ADR-19). Every verdict it sees is final: a
   # {ControlGate} sits in front of all progress observers.
@@ -10,18 +10,14 @@ module Henitai
   # `checkpoint_interval`). A failed write is contained like the end-of-run
   # write: one warning, no further checkpoints, the run goes on, and the
   # end-of-run `record` still writes every verdict.
-  class HistoryCheckpointer
+  class VerdictCheckpointer
     # @return [Integer] verdicts in committed checkpoint transactions
     attr_reader :committed
 
-    # rubocop:disable Metrics/ParameterLists -- one keyword per collaborator
-    def initialize(history_store:, config:, run_id:, version: Henitai::VERSION,
-                   clock: CheckpointReporter::MONOTONIC, warner: ->(message) { Kernel.warn(message) })
-      # rubocop:enable Metrics/ParameterLists
-      @history_store = history_store
+    def initialize(verdict_store:, config:, clock: CheckpointReporter::MONOTONIC,
+                   warner: ->(message) { Kernel.warn(message) })
+      @verdict_store = verdict_store
       @config = config
-      @run_id = run_id
-      @version = version
       @clock = clock
       @warner = warner
       @batch = []
@@ -55,9 +51,7 @@ module Henitai
     end
 
     def commit(batch)
-      @committed += @history_store.checkpoint(
-        batch, version: @version, run_id: @run_id, operators: @config.operators
-      )
+      @committed += @verdict_store.checkpoint(batch)
       @batch = []
       @last_flush_at = @clock.call
     end
@@ -65,8 +59,8 @@ module Henitai
     def disable(error)
       @disabled = true
       @batch = []
-      @warner.call("henitai: could not checkpoint mutation history (#{error.class}: #{error.message}); " \
-                   "verdicts are recorded at the end of the run")
+      @warner.call("henitai: could not checkpoint verdicts (#{error.class}: #{error.message}); " \
+                   "they are recorded at the end of the run")
     end
   end
 end

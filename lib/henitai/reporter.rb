@@ -23,12 +23,9 @@ module Henitai
     # @param names  [Array<String>] reporter names from configuration
     # @param result [Result]
     # @param config [Configuration]
-    # @param history_store [MutantHistoryStore, nil] persistence store the JSON
-    #   reporter reads trend data from; supplied by the composition root so the
-    #   reporter does not build infrastructure itself.
-    def self.run_all(names:, result:, config:, history_store: nil)
+    def self.run_all(names:, result:, config:)
       names.each do |name|
-        reporter_class(name).new(config:, history_store:).report(result)
+        reporter_class(name).new(config:).report(result)
       end
     end
 
@@ -40,12 +37,8 @@ module Henitai
 
     # Base class for all reporters.
     class Base
-      # @param history_store [MutantHistoryStore, nil] accepted by every
-      #   reporter for a uniform factory signature; only the JSON reporter uses
-      #   it. Ignored elsewhere.
-      def initialize(config:, history_store: nil)
+      def initialize(config:)
         @config = config
-        @history_store = history_store
       end
 
       # @param result [Result]
@@ -55,7 +48,7 @@ module Henitai
 
       private
 
-      attr_reader :config, :history_store
+      attr_reader :config
 
       # Authoritative (full) runs fully replace the canonical report;
       # scoped/partial runs merge into it (CanonicalReportMerger) so
@@ -93,8 +86,8 @@ module Henitai
         ignored: "I"
       }.freeze
 
-      def initialize(config:, history_store: nil, color_enabled: !ENV.key?("NO_COLOR"))
-        super(config:, history_store:)
+      def initialize(config:, color_enabled: !ENV.key?("NO_COLOR"))
+        super(config:)
         @color_enabled = color_enabled
       end
 
@@ -165,7 +158,7 @@ module Henitai
         return nil if reused.empty?
 
         format(
-          "%<reused>d of %<total>d verdicts reused from history (%<killed>d killed, %<survived>d survived)",
+          "%<reused>d of %<total>d verdicts reused from earlier runs (%<killed>d killed, %<survived>d survived)",
           reused: reused.size,
           total: result.mutants.size,
           killed: reused.count { |mutant| mutant.status == :killed },
@@ -352,7 +345,6 @@ module Henitai
         schema = result.to_stryker_schema
         write_canonical(schema, authoritative: authoritative?(result))
         write_session_snapshot(schema)
-        write_history_report
       end
 
       private
@@ -372,26 +364,6 @@ module Henitai
 
       def session_snapshot_path(session_id)
         File.join(config.reports_dir, "sessions", session_id, "mutation-report.json")
-      end
-
-      def write_history_report
-        store = history_store || default_history_store
-        return unless File.exist?(store.path)
-
-        FileUtils.mkdir_p(File.dirname(history_report_path))
-        File.write(history_report_path, JSON.pretty_generate(store.trend_report))
-      rescue StandardError => e
-        warn "henitai: could not export mutation history (#{e.class}: #{e.message})"
-      end
-
-      def default_history_store
-        MutantHistoryStore.new(
-          path: File.join(config.reports_dir, Henitai::HISTORY_STORE_FILENAME)
-        )
-      end
-
-      def history_report_path
-        File.join(config.reports_dir, "mutation-history.json")
       end
     end
 
@@ -452,8 +424,8 @@ module Henitai
     # any execution results. Used internally by the runner for `--dry-run`;
     # not part of the `reporters:` configuration surface.
     class DryRun < Base
-      def initialize(config:, history_store: nil, io: $stdout)
-        super(config:, history_store:)
+      def initialize(config:, io: $stdout)
+        super(config:)
         @io = io
       end
 
@@ -515,8 +487,8 @@ module Henitai
     # command per survived mutant so survivors show up inline on the PR diff.
     # Killed/ignored/no-coverage/timeout mutants stay silent.
     class Github < Base
-      def initialize(config:, history_store: nil, io: $stdout)
-        super(config:, history_store:)
+      def initialize(config:, io: $stdout)
+        super(config:)
         @io = io
       end
 
@@ -559,8 +531,8 @@ module Henitai
       DEFAULT_BASE_URL = "https://dashboard.stryker-mutator.io"
       HTTP_TIMEOUT_SECONDS = 30
 
-      def initialize(config:, history_store: nil, metadata_provider: nil)
-        super(config:, history_store:)
+      def initialize(config:, metadata_provider: nil)
+        super(config:)
         @metadata_provider = metadata_provider || DashboardMetadataProvider.new(dashboard_config: config.dashboard)
       end
 

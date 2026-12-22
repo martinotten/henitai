@@ -268,7 +268,7 @@ per survived mutant, so survivors appear as inline annotations on the PR diff
 in GitHub Actions. All other statuses stay silent.
 
 `henitai run --incremental` reuses still-valid `Killed` and `Survived`
-verdicts from the history store (`reports/mutation-history.sqlite3`) instead
+verdicts from the verdict store (`reports/henitai.sqlite3`) instead
 of re-executing them. A `Killed` verdict is reused when the subject's source
 and every covering test file are byte-identical to what was recorded. A
 `Survived` verdict needs more proof, because a *new* test could now kill it:
@@ -283,7 +283,7 @@ context are never reused. When per-test coverage is unavailable, survivors
 simply re-execute — reuse never happens on doubt (see ADR-11).
 Reused mutants stay visible in the report (`fromCache: true` beside
 `stableId`) and count toward MS/MSI; the terminal prints
-`N of M verdicts reused from history (K killed, S survived)` plus an
+`N of M verdicts reused from earlier runs (K killed, S survived)` plus an
 executed-only MS/MSI line so cached verdicts are never mistaken for fresh
 results.
 Generated mutants temporarily include `legacyStableId` so scoped runs replace
@@ -293,7 +293,7 @@ Timeouts and errors always re-execute. `--force` bypasses reuse, including
 the reuse applied to `--survivors-from` reruns.
 
 An interrupted run can be resumed. During the run, finished verdicts are
-written to the history store in batches (the `reports.checkpoint_every` /
+written to the verdict store in batches (the `reports.checkpoint_every` /
 `checkpoint_interval` cadence). When the run is stopped with Ctrl-C, `TERM`
 or `HUP`, henitai stops its test processes, saves what it has, prints
 `henitai: interrupted; N verdicts saved, resume with --incremental` and exits.
@@ -301,8 +301,11 @@ or `HUP`, henitai stops its test processes, saves what it has, prints
 verdict is saved only after its control run passed, and only while the files
 it ran against are unchanged since the run started, so an edit during the run
 makes the affected verdicts re-execute instead of being reused. After a hard
-kill (`SIGKILL`, out of memory) at most the last unsaved batch is lost. An
-aborted run adds no point to the trend in `mutation-history.json`.
+kill (`SIGKILL`, out of memory) at most the last unsaved batch is lost.
+
+A verdict that no run has confirmed for 90 days is deleted at the end of the
+next full run.
+
 `henitai run --dry-run` lists the post-filter mutant set without executing
 mutants and always exits `0`. Gate 0 may still run the configured test suite to
 refresh baseline coverage.
@@ -316,9 +319,8 @@ is coordination metadata, not evidence of an active run: the kernel lock is
 authoritative, and the file may be the only artifact a dry run creates.
 
 `henitai run --survivors-from ...` performs a partial rerun: it reports only
-the selected survivors, skips threshold-based exit checks, and does not update
-the run trend history. The selected survivors go through the same reuse rules
-as `--incremental`, always, not only with that flag: a survivor is skipped
+the selected survivors and skips threshold-based exit checks. The selected
+survivors go through the same reuse rules as `--incremental`, always, not only with that flag: a survivor is skipped
 (reported with `fromCache: true`) only when its subject source, its covering
 test set and the reuse context are unchanged, so new or edited tests and
 helpers invalidate it, including uncommitted edits. Henitai matches survivor
@@ -327,8 +329,6 @@ IDs against mutants generated from the current project and ignores legacy
 Henitai uses the matching session snapshot only if every file entry carries
 that report's `sessionId` and the snapshot exists. A report merged from several
 runs is used as is.
-Only authoritative runs (no `--since`, no subject patterns, no survivor rerun)
-add a row to the trend history.
 
 ### Skipping mutations inline
 

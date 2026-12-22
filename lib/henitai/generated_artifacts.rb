@@ -15,6 +15,7 @@ module Henitai
     REPORT_MARKERS = %w[
       mutation-report.json
       mutation-report.html
+      henitai.sqlite3
       mutation-history.sqlite3
       mutation-history.json
       henitai_per_test.json

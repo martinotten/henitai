@@ -13,7 +13,7 @@ module Henitai
   # cached Killed/Survived verdict and required to match for reuse.
   #
   # Computed once per instance, so the filter that reads verdicts and the
-  # history store that writes them always agree. nil when the dependency files
+  # verdict store that writes them always agree. nil when the dependency files
   # cannot be read — nothing is then reusable.
   class ReuseContext
     def initialize(config:, version: Henitai::VERSION, root: Dir.pwd)

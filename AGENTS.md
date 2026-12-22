@@ -168,7 +168,7 @@ stratified sampling.
 | Coverage | `coverage_bootstrapper.rb`, `coverage_report_reader.rb`, `coverage_formatter.rb`, `per_test_coverage_collector.rb`, `per_test_coverage_delta.rb`, `per_test_coverage_selector.rb` |
 | Execution | `execution_engine.rb`, `process_worker_runner.rb`, `slot_scheduler.rb`, `process_wakeup.rb`, `output_releaser.rb` |
 | Survivor reruns | `survivor_loader.rb`, `survivor_selector.rb`, `survivor_rerun_strategy.rb`, `survivor_activation_cache.rb`, `incremental_filter.rb`, `reuse_context.rb`, `verdict_fingerprint.rb` |
-| Results / history | `result.rb`, `scenario_execution_result.rb`, `mutant_history_store.rb` (SQLite), `mutant_identity.rb` |
+| Results / verdict cache | `result.rb`, `scenario_execution_result.rb`, `verdict_store.rb` (SQLite), `verdict_checkpointer.rb`, `mutant_identity.rb` |
 | Reporting | `reporter.rb` (terminal/JSON/HTML/dashboard), `canonical_report_writer.rb`, `canonical_report_merger.rb`, `atomic_file.rb` |
 | Test-framework integration | `integration.rb`, `integration/*`, `minitest_simplecov.rb`, `minitest_coverage_hook.rb`, `minitest_coverage_reporter.rb`, `rspec_coverage_formatter.rb` |
 
@@ -310,18 +310,17 @@ deliberate even though `||=` is a valid `UpdateOperator`/
 
 ### Persistence and reports
 
-- `MutantHistoryStore` persists status history in
-  `reports/mutation-history.sqlite3`, keyed by a stable SHA256 of expression,
-  operator, description, location, and signature. It survives line-number
-  drift and supports latent-mutant tracking separately from the pass/fail model.
-  Every cached Killed/Survived verdict stores the `ReuseContext`
-  fingerprint. Trend `runs` rows are written only for authoritative runs (not
-  `--since`, subject-scoped or survivor reruns, never for aborted runs).
-- Resumable runs (ADR-19): `HistoryCheckpointer` writes final verdicts into
-  the history during the run, in atomic batches with signals deferred; one
-  history entry per mutant and `runId`. `ExecutionProvenance` binds a cached
-  verdict to the inputs that ran (size and mtime captured before Gate 1); a
-  kill whose flaky retry a shutdown cut short is never cached. On
+- `VerdictStore` (ADR-21) is the verdict cache in `reports/henitai.sqlite3`,
+  keyed by a stable SHA256 of expression, operator, description, location, and
+  signature, which survives line-number drift. A mutant has a row only while
+  its latest verdict is reusable (Killed/Survived with both fingerprints,
+  bound to the `ReuseContext`); any other outcome deletes the row. An
+  authoritative run deletes verdicts no run confirmed for 90 days.
+- Resumable runs (ADR-19): `VerdictCheckpointer` writes final verdicts into
+  the store during the run, in atomic batches with signals deferred.
+  `ExecutionProvenance` binds a cached verdict to the inputs that ran (size and
+  mtime captured before Gate 1); a kill whose flaky retry a shutdown cut short
+  is never cached. On
   INT/TERM/HUP, `Runner` flushes observers, prints the saved count and
   re-raises; `henitai run --incremental` resumes. `rake oracle:resume`
   checks this end to end.
@@ -334,7 +333,7 @@ deliberate even though `||=` is a valid `UpdateOperator`/
   `--since` diffs against the merge base (`REF...HEAD`).
 - Reports default to `reports/` and can be overridden with `reports_dir`:
   `mutation-report.json` (canonical Stryker schema), `mutation-report.html`,
-  `mutation-history.json` (trend export), `henitai_per_test.json` (per-test
+  `henitai_per_test.json` (per-test
   coverage propagated to forked children through `HENITAI_REPORTS_DIR`), and
   `henitai_suite_boot.json` (`{"boot_seconds": x}`, the measured suite boot
   time that feeds timeout calibration), `henitai_flaky_tests.json` (flaky

@@ -9,7 +9,7 @@ require_relative "henitai/version"
 #   henitai run --since HEAD~1 'MyClass#my_method'
 #
 module Henitai
-  HISTORY_STORE_FILENAME = "mutation-history.sqlite3"
+  VERDICT_STORE_FILENAME = "henitai.sqlite3"
 
   # Raised when the framework encounters a configuration error
   class ConfigurationError < StandardError; end
@@ -41,7 +41,7 @@ module Henitai
   autoload :GitDiffAnalyzer, "henitai/git_diff_analyzer"
   autoload :GitDiffError, "henitai/git_diff_analyzer"
   autoload :MutantGenerator, "henitai/mutant_generator"
-  autoload :MutantHistoryStore, "henitai/mutant_history_store"
+  autoload :VerdictStore, "henitai/verdict_store"
   autoload :MutationSkipDirectives, "henitai/mutation_skip_directives"
   autoload :AridNodeFilter, "henitai/arid_node_filter"
   autoload :AvailableCpuCount, "henitai/available_cpu_count"
@@ -57,7 +57,7 @@ module Henitai
   autoload :OutputReleaser, "henitai/output_releaser"
   autoload :ExecutionProvenance, "henitai/execution_provenance"
   autoload :SignalDeferral, "henitai/signal_deferral"
-  autoload :HistoryCheckpointer, "henitai/history_checkpointer"
+  autoload :VerdictCheckpointer, "henitai/verdict_checkpointer"
   autoload :AtomicFile, "henitai/atomic_file"
   autoload :CanonicalReportMerger, "henitai/canonical_report_merger"
   autoload :CanonicalReportWriter, "henitai/canonical_report_writer"

@@ -123,7 +123,7 @@ RSpec.describe Henitai::CLI do
                 --jobs N                     Number of parallel workers (default: 1)
                 --all-logs, --verbose        Print all captured child logs
                 --survivors-from PATH        Re-run only survivors from a prior report (partial rerun; threshold checks are skipped; dirty worktrees are included)
-                --incremental                Reuse still-valid Killed verdicts from the history store instead of re-executing them
+                --incremental                Reuse still-valid verdicts of earlier runs instead of re-executing them
                 --force                      Bypass verdict reuse (--incremental, --survivors-from) and execute every mutant
                 --dry-run                    List the post-filter mutant set without executing mutants (always exits 0)
                 --fail-on-survivors          Exit 1 for partial reruns when any survivors remain (otherwise exits 0)
@@ -266,12 +266,17 @@ RSpec.describe Henitai::CLI do
       .to include([Henitai::KillHistory::FILE_NAME])
   end
 
+  it "cleans the history files that versions up to 0.7 wrote" do
+    expect(Henitai::CLI::REPORT_CLEANUP_PATHS)
+      .to include(["mutation-history.sqlite3"], ["mutation-history.json"])
+  end
+
   it "removes the minimal generated report artifacts with clean" do
     Dir.mktmpdir do |dir|
       reports_dir = File.join(dir, "custom-reports")
       config_path = write_configuration(dir, reports_dir:)
       cleanup_paths = write_minimal_report_artifacts(reports_dir)
-      sentinel_path = File.join(reports_dir, "mutation-history.json")
+      sentinel_path = File.join(reports_dir, "henitai.sqlite3")
 
       FileUtils.mkdir_p(reports_dir)
       File.write(sentinel_path, "keep")
@@ -279,7 +284,7 @@ RSpec.describe Henitai::CLI do
       aggregate_failures do
         expect do
           described_class.new(["clean", "--config", config_path]).run
-        end.to output(/Removed 10 generated report artifacts/).to_stdout
+        end.to output(/Removed 12 generated report artifacts/).to_stdout
         expect(cleanup_paths.all? { |path| !File.exist?(path) }).to be(true)
         expect(File).to exist(sentinel_path)
       end
@@ -382,7 +387,7 @@ RSpec.describe Henitai::CLI do
       reports_dir = File.join(dir, "custom-reports")
       config_path = write_configuration(dir, reports_dir:)
       cleanup_paths = write_minimal_report_artifacts(reports_dir)
-      sentinel_path = File.join(reports_dir, "mutation-history.json")
+      sentinel_path = File.join(reports_dir, "henitai.sqlite3")
       runner = build_runner(result: instance_double(Henitai::Result, mutation_score: 100, partial_rerun?: false))
       runner_instantiated = false
 

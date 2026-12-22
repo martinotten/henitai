@@ -25,8 +25,8 @@ module Henitai
   #
   # Timeouts, errors, unknown ids and legacy rows always re-execute.
   class IncrementalFilter
-    def initialize(history_store:, per_test_coverage: nil, reuse_context: nil)
-      @history_store = history_store
+    def initialize(verdict_store:, per_test_coverage: nil, reuse_context: nil)
+      @verdict_store = verdict_store
       @per_test_coverage = per_test_coverage
       @reuse_context = reuse_context
     end
@@ -52,7 +52,7 @@ module Henitai
 
     private
 
-    attr_reader :history_store, :per_test_coverage, :reuse_context
+    attr_reader :verdict_store, :per_test_coverage, :reuse_context
 
     # MutantIdentity deliberately omits source coordinates (line-drift
     # tolerance), so distinct mutants inside one subject can share a stable
@@ -66,7 +66,7 @@ module Henitai
     end
 
     def reusable_status(mutant)
-      verdict = history_store.verdict_for(mutant.stable_id)
+      verdict = verdict_store.verdict_for(mutant.stable_id)
       return nil unless verdict
 
       case verdict.fetch(:status)

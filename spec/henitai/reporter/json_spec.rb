@@ -2,7 +2,7 @@
 
 # Reporter integration examples naturally use a compact fixture helper and
 # multiple assertions against the produced artifacts.
-# rubocop:disable Metrics/MethodLength, RSpec/MultipleExpectations
+# rubocop:disable RSpec/MultipleExpectations
 
 require "fileutils"
 require "json"
@@ -16,56 +16,6 @@ RSpec.describe Henitai::Reporter::Json do
 
   def build_result(schema:, authoritative: true)
     Struct.new(:to_stryker_schema, :authoritative?).new(schema, authoritative)
-  end
-
-  def build_history_mutant
-    subject = Henitai::Subject.new(namespace: "Sample", method_name: "value")
-    mutant = Struct.new(
-      :subject,
-      :operator,
-      :description,
-      :location,
-      :status,
-      :mutated_node
-    ) do
-      def killed?
-        status == :killed
-      end
-
-      def survived?
-        status == :survived
-      end
-
-      def equivalent?
-        status == :equivalent
-      end
-    end
-
-    mutant.new(
-      subject,
-      "ArithmeticOperator",
-      "replaced + with -",
-      {
-        file: "lib/sample.rb",
-        start_line: 2,
-        end_line: 2,
-        start_col: 0,
-        end_col: 5
-      },
-      :survived,
-      Parser::CurrentRuby.parse("1 - 0")
-    )
-  end
-
-  def build_history_result
-    Struct.new(:mutants, :scoring_summary).new(
-      [build_history_mutant],
-      {
-        mutation_score: 80.0,
-        mutation_score_indicator: 40.0,
-        equivalence_uncertainty: "~10-15% of live mutants"
-      }
-    )
   end
 
   it "writes mutation-report.json to the configured reports directory" do
@@ -221,94 +171,5 @@ RSpec.describe Henitai::Reporter::Json do
       expect(Dir).not_to exist(File.join(reports_dir, "sessions"))
     end
   end
-
-  it "writes mutation-history.json from an injected history store" do
-    Dir.mktmpdir do |dir|
-      reports_dir = File.join(dir, "nested", "reports")
-      store_path = File.join(reports_dir, "mutation-history.sqlite3")
-      FileUtils.mkdir_p(reports_dir)
-      File.write(store_path, "")
-      store = instance_double(
-        Henitai::MutantHistoryStore,
-        path: store_path,
-        trend_report: { runs: [{ version: "9.9.9" }], mutants: [] }
-      )
-      schema = { schemaVersion: "1.0", thresholds: { high: 80, low: 60 }, files: {} }
-
-      described_class
-        .new(config: build_config(reports_dir:), history_store: store)
-        .report(build_result(schema:))
-
-      history = JSON.parse(File.read(File.join(reports_dir, "mutation-history.json")), symbolize_names: true)
-      expect(history[:runs].first).to include(version: "9.9.9")
-    end
-  end
-
-  it "warns instead of failing when the history store cannot be read" do
-    Dir.mktmpdir do |dir|
-      reports_dir = File.join(dir, "reports")
-      store_path = File.join(reports_dir, "mutation-history.sqlite3")
-      FileUtils.mkdir_p(reports_dir)
-      File.write(store_path, "not a database")
-      store = instance_double(Henitai::MutantHistoryStore, path: store_path)
-      allow(store).to receive(:trend_report).and_raise(StandardError, "file is not a database")
-      schema = { schemaVersion: "1.0", thresholds: { high: 80, low: 60 }, files: {} }
-      reporter = described_class.new(config: build_config(reports_dir:), history_store: store)
-
-      expect { reporter.report(build_result(schema:)) }
-        .to output(/could not export mutation history.*file is not a database/).to_stderr
-    end
-  end
-
-  it "skips mutation-history.json when the injected store has no database file" do
-    Dir.mktmpdir do |dir|
-      reports_dir = File.join(dir, "reports")
-      store = instance_double(
-        Henitai::MutantHistoryStore,
-        path: File.join(reports_dir, "missing.sqlite3")
-      )
-      schema = { schemaVersion: "1.0", thresholds: { high: 80, low: 60 }, files: {} }
-
-      described_class
-        .new(config: build_config(reports_dir:), history_store: store)
-        .report(build_result(schema:))
-
-      expect(File).not_to exist(File.join(reports_dir, "mutation-history.json"))
-    end
-  end
-
-  it "writes mutation-history.json from the sqlite history store" do
-    Dir.mktmpdir do |dir|
-      reports_dir = File.join(dir, "nested", "reports")
-      store = Henitai::MutantHistoryStore.new(
-        path: File.join(reports_dir, "mutation-history.sqlite3")
-      )
-      store.record(
-        build_history_result,
-        version: "1.0.0",
-        recorded_at: Time.utc(2026, 1, 1, 12, 0, 0)
-      )
-
-      schema = {
-        schemaVersion: "1.0",
-        thresholds: { high: 80, low: 60 },
-        files: {}
-      }
-
-      described_class.new(config: build_config(reports_dir:)).report(build_result(schema:))
-
-      report_path = File.join(reports_dir, "mutation-history.json")
-      history = JSON.parse(File.read(report_path), symbolize_names: true)
-
-      expect(history[:runs].first).to include(
-        version: "1.0.0",
-        mutationScore: 80.0
-      )
-      expect(history[:mutants].first).to include(
-        currentStatus: "survived",
-        daysAlive: 0
-      )
-    end
-  end
 end
-# rubocop:enable Metrics/MethodLength, RSpec/MultipleExpectations
+# rubocop:enable RSpec/MultipleExpectations

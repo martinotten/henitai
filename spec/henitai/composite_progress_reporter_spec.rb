@@ -60,20 +60,20 @@ RSpec.describe Henitai::CompositeProgressReporter do
             .new(reporters, checkpoint, "reports", 200, 30.0)
     end
 
-    it "adds the history checkpointer next to the other reporters" do
-      checkpointer = instance_double(Henitai::HistoryCheckpointer)
+    it "adds the verdict checkpointer next to the other reporters" do
+      checkpointer = instance_double(Henitai::VerdictCheckpointer)
 
       reporter = described_class.for(config: config(reporters: %w[terminal]), source_provider: ->(_f) { "" },
-                                     full_run: true, history_checkpointer: checkpointer)
+                                     full_run: true, verdict_checkpointer: checkpointer)
 
       expect(reporter).to be_a(described_class)
     end
 
-    it "returns the history checkpointer alone when it is the only observer" do
-      checkpointer = instance_double(Henitai::HistoryCheckpointer)
+    it "returns the verdict checkpointer alone when it is the only observer" do
+      checkpointer = instance_double(Henitai::VerdictCheckpointer)
 
       expect(described_class.for(config: config(reporters: []), source_provider: ->(_f) { "" },
-                                 full_run: true, history_checkpointer: checkpointer)).to be(checkpointer)
+                                 full_run: true, verdict_checkpointer: checkpointer)).to be(checkpointer)
     end
   end
 
