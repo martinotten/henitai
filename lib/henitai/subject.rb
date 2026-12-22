@@ -67,6 +67,14 @@ module Henitai
       @method_name.nil? && !@recursive
     end
 
+    # Whether this subject, used as a pattern, selects +other+.
+    def match?(other)
+      return expression == other.expression unless @method_name.nil?
+      return false unless other.namespace
+
+      other.namespace == @namespace || (wildcard? && other.namespace.start_with?("#{@namespace}::"))
+    end
+
     private
 
     def parse_expression(expr)
