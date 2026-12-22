@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- Reading `mutation-history.sqlite3` while a run is in progress no longer stops
+  that run's checkpoints. Writes now wait up to two seconds for a lock instead
+  of failing at once, so an interrupted run stays resumable.
+
 ### Security
 
 - Survivor reruns generate mutants from the current project and use the prior
