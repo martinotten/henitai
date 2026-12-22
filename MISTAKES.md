@@ -278,3 +278,19 @@ the double application is invisible.
 **Prevention.** Apply a target transformation in exactly one place and name
 the variable after what it holds. When a behavior has an instance and a class
 variant, spec both.
+
+## 2026-12-22 — A flaky oracle that was reporting a real defect
+
+**What happened.** `rake oracle:resume` failed now and then in CI, each time in
+a different scenario, with all 134 verdicts appearing at once and no resume
+hint. Several runs were simply re-run until they passed.
+
+**Root cause (very likely; the old logs contain no stderr).** The check polls the history database while henitai writes to
+it. `MutantHistoryStore` opened SQLite without a busy timeout, so a write that
+met a poll raised `SQLite3::BusyException`, and `HistoryCheckpointer` stopped
+checkpointing for the rest of the run. Henitai printed that warning, but the
+check discarded the interrupted run's stderr.
+
+**Prevention.** An end-to-end check must print the output of the process it
+judges. Treat a failure that moves between scenarios but keeps one signature as
+one defect, and explain it before re-running the job.

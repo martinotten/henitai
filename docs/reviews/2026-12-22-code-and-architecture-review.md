@@ -75,8 +75,8 @@ a warning whenever a prior report is discarded.
 nothing for those kills. `Draining#record_drain_result` never released it, so
 each timeout kept up to `max_log_bytes` per stream until the run ended.
 
-Fix: `OutputReleaser`, the last progress observer, is the only owner of the
-release and runs after every observer has read the output.
+Fix: `OutputReleaser`, the last progress observer, owns the release of every
+delivered result and runs after every observer has read the output.
 
 ### REV-06 Dashboard upload ignores HTTP errors
 

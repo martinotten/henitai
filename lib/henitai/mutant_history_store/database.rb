@@ -5,6 +5,11 @@ module Henitai
     # Connection, schema and transaction handling for {MutantHistoryStore}.
     # Mixed in; relies on its +path+.
     module Database
+      # How long a statement waits for another connection's lock. Long enough
+      # for any reader that just runs a query, short enough not to stall the
+      # event loop that writes the checkpoints.
+      BUSY_TIMEOUT_MS = 2000
+
       private
 
       # One transaction per write, committed or rolled back as a whole: signals
@@ -32,6 +37,8 @@ module Henitai
       def with_database
         db = SQLite3::Database.new(path)
         db.results_as_hash = true
+        # Unlike busy_timeout=, this lets other threads run while it waits.
+        db.busy_handler_timeout = BUSY_TIMEOUT_MS
         yield db
       ensure
         db&.close

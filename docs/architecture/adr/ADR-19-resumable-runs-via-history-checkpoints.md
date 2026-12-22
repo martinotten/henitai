@@ -142,6 +142,9 @@ final verdicts into the history store during the run. Resuming is
      end-of-run write already is: it warns once, keeps the batch for the
      end-of-run `record`, and stops checkpointing for the rest of the run.
      It never unwinds the execution loop.
+   - A write that meets another connection's lock waits up to two seconds
+     before it counts as failed (added 2026-12-22). Without the wait, a single
+     concurrent read of the history ended checkpointing for the whole run.
    - The interrupt message reports only verdicts in committed transactions.
 
 6. **One history entry per run.** Each `status_history` entry carries a

@@ -9,6 +9,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- Reading `mutation-history.sqlite3` while a run is in progress no longer stops
+  that run's checkpoints. Writes now wait up to two seconds for a lock instead
+  of failing at once, so an interrupted run stays resumable.
 - `mutation-report.json` is replaced atomically. A run killed while writing it
   no longer leaves a truncated report, which the next scoped run silently
   replaced with its own few mutants. A report that cannot be merged is now
