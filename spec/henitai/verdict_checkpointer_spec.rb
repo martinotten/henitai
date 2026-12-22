@@ -38,6 +38,15 @@ RSpec.describe Henitai::VerdictCheckpointer do
     expect(store).to have_received(:checkpoint).with([:a])
   end
 
+  it "holds a batch back until checkpoint_interval seconds have passed" do
+    times = [100.0, 129.0]
+    writer = checkpointer(config: build_config(every: 100), clock: -> { times.shift || 129.0 })
+
+    writer.progress(:a)
+
+    expect(store).not_to have_received(:checkpoint)
+  end
+
   it "writes the pending verdicts on flush and counts what it committed", :aggregate_failures do
     writer = checkpointer(config: build_config(every: 100))
     writer.progress(:a)

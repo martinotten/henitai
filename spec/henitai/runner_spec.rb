@@ -351,6 +351,15 @@ RSpec.describe Henitai::Runner do
         end
       end
 
+      it "counts the saved verdicts of the checkpointer that the engine was given" do
+        Dir.mktmpdir do |dir|
+          config, deps = deps_with(dir, engine: raising_engine(Interrupt.new), reporter: nil)
+
+          expect { described_class.new(config:, deps:).run }.to raise_error(Interrupt).and output.to_stderr
+          expect(deps).to have_received(:verdict_checkpointer).once
+        end
+      end
+
       it "skips the end-of-run write for the aborted run" do
         Dir.mktmpdir do |dir|
           verdict_store = build_verdict_store
@@ -359,6 +368,26 @@ RSpec.describe Henitai::Runner do
           expect { described_class.new(config:, deps:).run }.to raise_error(Interrupt).and output.to_stderr
           expect(verdict_store).not_to have_received(:record)
         end
+      end
+    end
+
+    it "records the result in the dependencies' verdict store" do
+      Dir.mktmpdir do |dir|
+        config = build_config(reporters: [], includes: [], reports_dir: File.join(dir, "reports"))
+        deps = Henitai::RunnerDependencies.new(config:)
+        verdict_store = build_verdict_store
+        allow(deps).to receive_messages(
+          subject_resolver: instance_double(Henitai::SubjectResolver, resolve_from_files: []),
+          mutant_generator: instance_double(Henitai::MutantGenerator, generate: []),
+          static_filter: instance_double(Henitai::StaticFilter, apply: []),
+          execution_engine: instance_double(Henitai::ExecutionEngine, run: []),
+          integration: instance_double(Henitai::Integration::Rspec, test_files: []), verdict_store:
+        )
+        allow(Henitai::Reporter).to receive(:run_all)
+
+        result = described_class.new(config:, deps:).run
+
+        expect(verdict_store).to have_received(:record).with(result, recorded_at: result.finished_at)
       end
     end
 
