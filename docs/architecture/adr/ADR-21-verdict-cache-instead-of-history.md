@@ -128,7 +128,7 @@ requires every setting to be classified, so a new one cannot be forgotten.
 verdicts    mutant_id (PK), status, subject_hash, context_hash,
             input_set_id, confirmed_at
 input_sets  input_set_id, path, kind (see below), content_hash
-            PK (input_set_id, path)
+            PK (input_set_id, path, kind)
 ```
 
 `kind` is `test`, `reached` or `load_time`. The `load_time` rows are the stored
