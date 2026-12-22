@@ -1,6 +1,5 @@
 # frozen_string_literal: true
 
-require "fileutils"
 require "json"
 
 module Henitai
@@ -11,11 +10,11 @@ module Henitai
   # first) merge into the existing report via {CanonicalReportMerger}, pruning
   # entries whose source file no longer exists. Shared by the JSON reporter and
   # the {CheckpointReporter} so both persist the report identically.
+  # The file is replaced atomically, so a crash cannot truncate it.
   module CanonicalReportWriter
     def self.write(schema, path:, authoritative:)
       output = authoritative ? schema : CanonicalReportMerger.merge(schema, path, prune_missing: true)
-      FileUtils.mkdir_p(File.dirname(path))
-      File.write(path, JSON.pretty_generate(output))
+      AtomicFile.write(path, JSON.pretty_generate(output))
       output
     end
   end

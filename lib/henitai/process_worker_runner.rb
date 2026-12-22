@@ -98,11 +98,12 @@ module Henitai
       @shutdown_requested = false
       @wakeup = Henitai::ProcessWakeup.new.install if @wakeup.nil?
       @wakeup.watch { @runtime.wakeup_ios } if @runtime.respond_to?(:wakeup_ios)
-      @control_gate = control_gate(progress_reporter, options[:control_run])
+      observers = OutputReleaser.new(downstream: progress_reporter)
+      @control_gate = control_gate(observers, options[:control_run])
       @scheduler = SlotScheduler.new(
         integration: integration,
         config: config,
-        progress_reporter: @control_gate || progress_reporter,
+        progress_reporter: @control_gate || observers,
         options: options,
         host: self,
         flaky_tests: @flaky_tests,
