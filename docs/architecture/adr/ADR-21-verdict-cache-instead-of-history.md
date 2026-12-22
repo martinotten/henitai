@@ -81,9 +81,11 @@ A verdict is reusable only if all of these are unchanged:
   stored one; hashing only the stored paths is not enough. Otherwise a new
   `lib/tax_patch.rb` that reopens `Tax` and redefines `add` would change the
   behaviour while every stored file stays the same. The same holds for an
-  existing file that starts to define `Tax`. The names are read from the stored
-  test and reached files, which are unchanged at that point, so the
-  recomputation needs only an index of which file defines which constant.
+  existing file that starts to define `Tax`. Once the stored hashes match, the
+  names are read again from all stored files: tests, their helpers, reached
+  files and the load-time code of the defining files. An index of which file
+  defines which constant turns them into the live set. The index covers all
+  Ruby files of the project, not only those in `includes`.
 - `ExecutionProvenance` (ADR-19) also checks these files before a verdict is
   stored. A child that reports no coverage yields no cached verdict.
 

@@ -30,8 +30,9 @@ metrics  recorded_at, git_sha, path, namespace,
 
 Counts are stored, not percentages, so they can be added up for a file, a
 namespace, a directory or the repository. A file or namespace that no longer
-exists gets a final row of zeros, or the totals would count it forever. The operator set and henitai version
-are stored per run, because changing either breaks comparability.
+exists gets a final row of zeros, or the totals would count it forever. The
+operator set and henitai version are stored per run, because changing either
+breaks comparability.
 
 ### 2. Show the trend
 
@@ -67,9 +68,12 @@ baseline:
 - The baseline is a **committed file**. It cannot come from the database:
   `reports/` is not committed, so CI would have nothing to compare with. As a
   committed file, accepting a worse result is visible in review.
-- It holds the same rows as `metrics`, one per file and namespace, plus the
-  operator set and henitai version. Limits for modules and the repository are
-  not stored; they are the sums of these rows.
+- It holds one **limit per scope**: one for the repository, one for each file
+  and one for each configured module, plus the operator set and henitai
+  version. A limit consists of the counts detected, undetected and timeout.
+  Module and repository limits are entries of their own, not sums of file
+  limits: files are updated separately, so a sum could describe a state that
+  never existed and fail the very run that wrote it.
 - *Undetected* is `survived + no_coverage + compile_error`. A mutant henitai
   could not run is not evidence of a good test. Without this, survivors that
   turn into compile errors would look like an improvement. *Detection rate* is
@@ -79,13 +83,17 @@ baseline:
   falls **and** its undetected count rises. Either one alone gives false
   alarms: deleting well-tested code lowers the rate, and adding mostly tested
   code raises the count.
-- A file missing from the baseline, new or renamed, is judged by
-  `thresholds.low`.
-- Scoped runs such as `--since` replace the baseline rows of the files they
-  mutated completely (`completeFiles`), drop deleted files, and judge the
-  result. A pull request can therefore be checked per file, per module and for
-  the repository, but only as far as the run looked: if a change in one file
-  makes the tests of an unchanged file weaker, only a full run notices. Run one
+- A file without a limit, new or renamed, is judged by its detection rate
+  against `thresholds.low`. The mutation score would not do: it ignores
+  `NoCoverage`, so one kill and 99 uncovered mutants would score 100 %. A new
+  file can pass this and still fail the run, if it pulls the repository or a
+  module below its limit.
+- A module without a limit, newly configured, passes and gets one.
+- **Scoped runs such as `--since` check files only**, namely those they mutated
+  completely (`completeFiles`). Modules and the repository need results for
+  every file, so only an authoritative run checks them; the output says so.
+  Even for files a scoped run sees only what it ran: if a change in one file
+  weakens the tests of an unchanged file, only a full run notices. Run one
   regularly, for example nightly.
 - Sampled runs, or a baseline with another operator set or henitai version,
   abort with a clear message instead of comparing unlike numbers.
@@ -98,16 +106,19 @@ new limit:
 
 - Only an authoritative, unsampled run that passes the check rewrites the
   file.
-- It replaces the rows of a file that **improved**: its detection rate is not
-  lower, its undetected count is not higher, and at least one of them is better.
-  A file that grew from 80 detected and 20 undetected to 130 and 25 passes the
-  check but keeps its old limit. Otherwise a later 80 and 25 would pass too.
-- Rows of new files that pass are added, and rows of deleted files are removed.
-  Only this can raise the undetected sum of a module or the repository. No
-  limit of an existing file is ever loosened.
+- Each scope is updated on its own, and only if it **improved**: its detection
+  rate is not lower, its undetected count is not higher, and at least one of
+  them is better. A file that grew from 80 detected and 20 undetected to 130
+  and 25 passes the check but keeps its old limit. Otherwise a later 80 and 25
+  would pass too.
+- New files and modules get a limit, and limits of deleted files and removed
+  modules are dropped. No existing limit is loosened.
 - **Timeouts do not count as an improvement.** A timeout can depend on machine
-  load. A mutant that is newly detected only by a timeout leaves the limit as
-  it is, or a slow machine would set a limit that a fast one cannot meet.
+  load, and a slow machine must not set a limit that a fast one cannot meet.
+  Timeouts beyond the number in the limit are therefore counted as undetected,
+  both when deciding whether a scope improved and in the limit written.
+- **Invariant:** a run that updates the baseline passes against the new one
+  with the same result. The implementation covers this with a property test.
 - **CI never writes the file** (`CI` is set). It would be lost with the
   checkout. The run prints that the baseline can be updated and how.
 - `henitai baseline` writes the current state. It is the only way to loosen a
@@ -132,8 +143,8 @@ same matcher:
 
 The mutant gem makes the same distinction.
 
-The README and the CLI help only ever show the form with `*`, so few users should be
-affected. Still, this is a breaking change that would otherwise go unnoticed,
+The README and the CLI help only ever show the form with `*`, so few users
+should be affected. Still, this is a breaking change that would otherwise go unnoticed,
 because `henitai run Billing` would simply test less. So when an exact pattern
 leaves out nested namespaces, henitai says so: `Billing matches only Billing
 itself; use 'Billing*' to include 12 nested classes and modules`. This also
