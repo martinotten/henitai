@@ -9,7 +9,8 @@ module Henitai
   # Pure and fail-safe: any anomaly (missing/corrupt prior file, mismatched
   # shape, a merge that would end up thinner than the current run alone)
   # falls back to the current run's schema by itself -- structurally never
-  # worse than the unconditional overwrite this replaces.
+  # worse than the unconditional overwrite this replaces. A prior report that
+  # exists but cannot be merged is reported on stderr.
   #
   # Files the current run lists under `completeFiles` (it mutated every subject
   # of them) are the exception: their prior entry is replaced wholesale, or
@@ -31,15 +32,29 @@ module Henitai
       return current unless File.exist?(prior_path)
 
       prior = JSON.parse(File.read(prior_path))
-      return current unless prior.is_a?(Hash) && prior["files"].is_a?(Hash)
+      return discard_prior(prior_path, "unexpected structure", current) unless report?(prior)
 
       merged = merge_files(current, prior, prune_missing:)
-      return current unless safe?(merged, current)
+      return discard_prior(prior_path, "merge lost mutants", current) unless safe?(merged, current)
 
       merged
-    rescue StandardError
-      stringify(current_schema)
+    rescue StandardError => e
+      discard_prior(prior_path, e.class, stringify(current_schema))
     end
+
+    def self.report?(prior)
+      prior.is_a?(Hash) && prior["files"].is_a?(Hash)
+    end
+    private_class_method :report?
+
+    # Falling back loses every result only the prior report held, so it must
+    # never happen silently.
+    def self.discard_prior(prior_path, reason, current)
+      warn "henitai: warning: could not merge into #{prior_path} (#{reason}); " \
+           "its earlier results are not carried over"
+      current
+    end
+    private_class_method :discard_prior
 
     def self.merge_files(current, prior, prune_missing:)
       prior_files = deep_dup(prior["files"])

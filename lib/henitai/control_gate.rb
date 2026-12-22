@@ -68,7 +68,11 @@ module Henitai
     def reclassified(scenario_result, mutant)
       return scenario_result unless scenario_result.respond_to?(:reclassified)
 
-      scenario_result.reclassified(status: mutant.status, status_reason: mutant.status_reason)
+      # The copy is what the observers read and release; the scheduler still
+      # holds the original, so its output is freed here.
+      copy = scenario_result.reclassified(status: mutant.status, status_reason: mutant.status_reason)
+      scenario_result.release_output!
+      copy
     end
 
     def deliver(mutant, scenario_result)

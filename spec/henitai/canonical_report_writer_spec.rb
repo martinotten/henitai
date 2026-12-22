@@ -20,6 +20,17 @@ RSpec.describe Henitai::CanonicalReportWriter do
     end
   end
 
+  it "keeps the previous report when the process dies before the new one is complete", :aggregate_failures do
+    Dir.mktmpdir do |dir|
+      path = File.join(dir, "mutation-report.json")
+      described_class.write(schema({ "a.rb" => { "mutants" => [] } }), path:, authoritative: true)
+      allow(File).to receive(:rename).and_raise(Interrupt)
+
+      expect { described_class.write(schema({}), path:, authoritative: true) }.to raise_error(Interrupt)
+      expect(JSON.parse(File.read(path))["files"].keys).to eq(["a.rb"])
+    end
+  end
+
   it "creates the parent directory when it does not exist" do
     Dir.mktmpdir do |dir|
       path = File.join(dir, "a", "b", "mutation-report.json")

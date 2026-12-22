@@ -20,6 +20,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Reading `mutation-history.sqlite3` while a run is in progress no longer stops
   that run's checkpoints. Writes now wait up to two seconds for a lock instead
   of failing at once, so an interrupted run stays resumable.
+- `mutation-report.json` is replaced atomically. A run killed while writing it
+  no longer leaves a truncated report, which the next scoped run silently
+  replaced with its own few mutants. A report that cannot be merged is now
+  named in a warning.
+- `--all-logs` prints the output of every killed mutant again when
+  `mutation.control_runs` is on (the default). For the detections that waited
+  for a control run, the output was discarded before it was printed.
+- The captured output of timed-out mutants is freed once it has been reported
+  instead of staying in memory until the run ends.
 
 ### Security
 

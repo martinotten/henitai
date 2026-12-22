@@ -70,6 +70,14 @@ RSpec.describe Henitai::ControlGate do
     expect([received.stdout, received.status_reason]).to eq(["out", killed.status_reason])
   end
 
+  it "frees the original result's output once the reclassified copy replaces it" do
+    original = result(:killed)
+
+    gate(:killed).progress(mutant(subject_a, :killed), scenario_result: original)
+
+    expect(original.stdout).to eq("")
+  end
+
   it "runs one control per subject and test-file set and applies its outcome to later detections",
      :aggregate_failures do
     gate = gate(:killed, :survived)

@@ -367,6 +367,24 @@ RSpec.describe Henitai::ProcessWorkerRunner do
       expect([results.size, runner.control_stats]).to eq([1, { verified: 1, failed: 0, reclassified: 0 }])
     end
 
+    it "keeps a held detection's output until the observer has read it, then frees it" do
+      killed = Henitai::ScenarioExecutionResult.new(status: :killed, stdout: "why it failed", stderr: "",
+                                                    log_path: "/dev/null")
+      passed = Henitai::ScenarioExecutionResult.new(status: :survived, stdout: "", stderr: "", log_path: "/dev/null")
+      integration = instance_double(Henitai::Integration::Rspec)
+      stub_fake_spawn_sequence(integration, [10, 11])
+      allow(integration).to receive(:build_result).and_return(killed, passed)
+      seen = []
+      progress = Class.new { define_method(:progress) { |_, scenario_result:| seen << scenario_result.stdout } }.new
+      runner = build_fake_runner(worker_count: 1,
+                                 wait2_results: [[10, build_wait_status(1)], nil, [11, build_wait_status(0)]])
+
+      runner.run([build_mutant("a")], integration, Struct.new(:timeout, :max_flaky_retries).new(10.0, 0), progress,
+                 control_run: build_control_run(build_mutant("control")))
+
+      expect([seen, killed.stdout]).to eq([["why it failed"], ""])
+    end
+
     it "reports no control statistics when control runs are off" do
       expect(described_class.new(worker_count: 1).control_stats).to be_nil
     end

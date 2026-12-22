@@ -2,6 +2,7 @@
 
 require "fileutils"
 require "json"
+require_relative "../atomic_file"
 
 module Henitai
   module Integration
@@ -18,7 +19,7 @@ module Henitai
       def write(path, data)
         return unless path
 
-        write_atomically(path, JSON.generate(data))
+        AtomicFile.write(path, JSON.generate(data))
         nil
       end
 
@@ -33,7 +34,7 @@ module Henitai
       def write_running(report_path, file)
         return unless report_path
 
-        write_atomically(running_path(report_path), file.to_s)
+        AtomicFile.write(running_path(report_path), file.to_s)
         nil
       end
 
@@ -53,13 +54,6 @@ module Henitai
       private
 
       def running_path(report_path) = "#{report_path}#{RUNNING_SUFFIX}"
-
-      def write_atomically(path, content)
-        FileUtils.mkdir_p(File.dirname(path))
-        temp_path = "#{path}.#{Process.pid}.tmp"
-        File.write(temp_path, content)
-        File.rename(temp_path, path)
-      end
     end
   end
 end
