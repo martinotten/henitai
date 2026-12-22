@@ -19,7 +19,7 @@ module Henitai
     def apply_pattern(subjects, pattern)
       pattern_subject = Subject.parse(pattern)
 
-      Array(subjects).select { |subject| pattern_subject.match?(subject) }
+      Array(subjects).select { |subject| pattern_subject.selects?(subject) }
     end
 
     private

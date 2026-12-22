@@ -36,10 +36,10 @@ RSpec.describe Henitai::Subject do
     expect([subject.exact_namespace?, subject.wildcard?]).to eq([false, false])
   end
 
-  describe "#match?" do
+  describe "#selects?" do
     def matches(pattern)
       candidates = %w[Foo#a Foo.a Foo::Bar#a FooBar#a]
-      candidates.select { |expression| described_class.parse(pattern).match?(described_class.parse(expression)) }
+      candidates.select { |expression| described_class.parse(pattern).selects?(described_class.parse(expression)) }
     end
 
     it "selects by method, by exact namespace and by wildcard" do
@@ -48,7 +48,7 @@ RSpec.describe Henitai::Subject do
     end
 
     it "does not select a subject without a namespace" do
-      expect(described_class.parse("Foo*").match?(described_class.new(method_name: "a"))).to be(false)
+      expect(described_class.parse("Foo*").selects?(described_class.new(method_name: "a"))).to be(false)
     end
   end
 

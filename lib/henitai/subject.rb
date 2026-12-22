@@ -68,7 +68,7 @@ module Henitai
     end
 
     # Whether this subject, used as a pattern, selects +other+.
-    def match?(other)
+    def selects?(other)
       return expression == other.expression unless @method_name.nil?
       return false unless other.namespace
 

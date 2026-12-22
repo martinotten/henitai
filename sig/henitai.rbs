@@ -307,7 +307,7 @@ module Henitai
     def expression: () -> String
     def wildcard?: () -> bool
     def exact_namespace?: () -> bool
-    def match?: (Subject) -> bool
+    def selects?: (Subject) -> bool
 
     private
 
