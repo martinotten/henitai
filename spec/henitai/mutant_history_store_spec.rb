@@ -557,6 +557,45 @@ RSpec.describe Henitai::MutantHistoryStore do
       end
     end
 
+    context "when another connection is reading the database" do
+      def start_reading(path)
+        SQLite3::Database.new(path).tap do |reader|
+          reader.execute("BEGIN")
+          reader.get_first_value("SELECT COUNT(*) FROM mutants")
+        end
+      end
+
+      it "waits for the reader to finish and then writes the checkpoint", :aggregate_failures do
+        Dir.mktmpdir do |dir|
+          store = store_in(dir)
+          store.checkpoint([], version: "0.1.0", run_id: "run-0")
+          reader = start_reading(store.path)
+          release = Thread.new { sleep(0.2) && reader.execute("COMMIT") }
+
+          expect(store.checkpoint([build_mutant(status: :killed)], version: "0.1.0", run_id: "run-1")).to eq(1)
+          release.join
+          expect(store.trend_report[:mutants].size).to eq(1)
+        ensure
+          release&.join
+          reader&.close
+        end
+      end
+
+      it "gives up on a reader that never finishes" do
+        stub_const("Henitai::MutantHistoryStore::Database::BUSY_TIMEOUT_MS", 50)
+        Dir.mktmpdir do |dir|
+          store = store_in(dir)
+          store.checkpoint([], version: "0.1.0", run_id: "run-0")
+          reader = start_reading(store.path)
+
+          expect { store.checkpoint([build_mutant(status: :killed)], version: "0.1.0", run_id: "run-1") }
+            .to raise_error(SQLite3::BusyException)
+        ensure
+          reader&.close
+        end
+      end
+    end
+
     it "leaves the database unchanged when a write is interrupted midway", :aggregate_failures do
       Dir.mktmpdir do |dir|
         store = store_in(dir)
