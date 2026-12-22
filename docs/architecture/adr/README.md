@@ -24,6 +24,7 @@ This directory contains one ADR per accepted architecture decision.
 - [ADR-18: Defer five optimization techniques from the literature](ADR-18-deferred-optimization-techniques.md)
 - [ADR-19: Resumable runs through history checkpoints](ADR-19-resumable-runs-via-history-checkpoints.md)
 - [ADR-20: One mutant execution driver](ADR-20-one-mutant-execution-driver.md)
+- [ADR-21: A verdict cache instead of a mutation history (proposed)](ADR-21-verdict-cache-instead-of-history.md)
 
 ## Maintenance Rule
 
