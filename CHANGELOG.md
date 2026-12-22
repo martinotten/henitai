@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+
+- **Breaking:** a subject pattern without `*` matches only that class or module.
+  `henitai run Billing` no longer includes `Billing::Tax`; use `'Billing*'` for
+  that. Henitai prints a hint when a pattern leaves out nested namespaces.
+
 ### Security
 
 - Survivor reruns generate mutants from the current project and use the prior

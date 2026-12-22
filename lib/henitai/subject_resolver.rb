@@ -248,6 +248,8 @@ module Henitai
     def match_subject?(subject, pattern_subject)
       if pattern_subject.wildcard?
         wildcard_match?(subject, pattern_subject)
+      elsif pattern_subject.exact_namespace?
+        subject.namespace == pattern_subject.namespace
       else
         subject.expression == pattern_subject.expression
       end

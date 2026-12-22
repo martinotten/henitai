@@ -539,6 +539,14 @@ RSpec.describe Henitai::SubjectResolver do
     expect(filtered).to be_empty
   end
 
+  it "matches only the namespace itself without a wildcard" do
+    subjects = %w[Foo#bar Foo.bar Foo::Bar#baz FooBar#qux].map { |expression| Henitai::Subject.parse(expression) }
+
+    filtered = described_class.new.apply_pattern(subjects, "Foo")
+
+    expect(filtered.map(&:expression)).to eq(["Foo#bar", "Foo.bar"])
+  end
+
   it "filters subjects by a namespace wildcard expression" do
     subjects = [
       Henitai::Subject.parse("Foo#bar"),

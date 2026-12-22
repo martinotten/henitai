@@ -504,7 +504,7 @@ outside `expected.yml` (`rake oracle`).
 Henitai reuses the idea of subject expressions from the Ruby `mutant` ecosystem:
 
 - instance method and class method addressing
-- namespace wildcards
+- exact namespaces (`Foo`) and namespace wildcards (`Foo*`, including everything below)
 - file-based selection for bulk analysis
 - longest-prefix matching for RSpec-style examples
 

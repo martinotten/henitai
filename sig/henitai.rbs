@@ -300,10 +300,13 @@ module Henitai
     attr_reader source_range: Range[Integer]?
     attr_reader lexical_scope: Array[String]?
 
+    @recursive: bool
+
     def self.parse: (String) -> Subject
     def initialize: (?expression: String, ?namespace: String, ?method_name: String, ?method_type: Symbol, ?source_location: Hash[Symbol, untyped], ?ast_node: untyped, ?lexical_scope: Array[String]?) -> void
     def expression: () -> String
     def wildcard?: () -> bool
+    def exact_namespace?: () -> bool
 
     private
 
@@ -1252,13 +1255,14 @@ module Henitai
   end
 
   class SubjectSelection
-    def initialize: (subject_resolver: untyped, patterns: Array[untyped]?) -> void
+    def initialize: (subject_resolver: untyped, patterns: Array[untyped]?, ?warner: ^(String) -> void) -> void
     def resolve: (Array[String]) -> Array[Subject]
     def unique: (Array[Subject]) -> Array[Subject]
 
     private
 
     def pattern_expressions: () -> Array[String]
+    def hint_at_nested_namespaces: (Array[Subject], String) -> void
   end
 
   class Runner
