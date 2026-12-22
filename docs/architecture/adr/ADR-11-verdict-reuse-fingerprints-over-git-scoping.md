@@ -3,6 +3,8 @@
 **Status:** Accepted
 **Date:** 2026-07-12
 
+Amended by [ADR-21](ADR-21-verdict-cache-instead-of-history.md): which inputs a verdict is bound to.
+
 ## Context
 
 The goal is to never re-execute a mutant whose outcome provably cannot have

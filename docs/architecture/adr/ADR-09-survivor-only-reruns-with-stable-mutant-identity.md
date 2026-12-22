@@ -3,6 +3,8 @@
 **Status:** Accepted  
 **Date:** 2026-04-17
 
+Partly replaced by [ADR-21](ADR-21-verdict-cache-instead-of-history.md): latent mutants are no longer tracked.
+
 ## Context
 
 Henitai now supports rerunning only the mutants that survived a prior run.
