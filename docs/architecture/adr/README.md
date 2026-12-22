@@ -25,7 +25,7 @@ This directory contains one ADR per accepted architecture decision.
 - [ADR-19: Resumable runs through history checkpoints](ADR-19-resumable-runs-via-history-checkpoints.md)
 - [ADR-20: One mutant execution driver](ADR-20-one-mutant-execution-driver.md)
 - [ADR-21: A verdict cache instead of a mutation history (proposed)](ADR-21-verdict-cache-instead-of-history.md)
-- [ADR-22: Metrics history and a ratchet (proposed)](ADR-22-metrics-history-and-ratchet.md)
+- [ADR-22: Metrics history and a baseline check (proposed)](ADR-22-metrics-history-and-baseline-check.md)
 
 ## Maintenance Rule
 
