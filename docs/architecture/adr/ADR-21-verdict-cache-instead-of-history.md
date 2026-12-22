@@ -30,13 +30,16 @@ class bodies and everything else that runs while a file loads are missing.
 
 ## Decision
 
-The database is a verdict cache and nothing else.
+The database is a verdict cache. Next to it, it holds only the small metrics
+history of ADR-22.
 
 ### 1. Remove the history
 
 - Remove the `runs` and `subject_scans` tables, the status history, the
-  first/last-seen and age columns, and `mutation-history.json`.
-- `MutantHistoryStore` becomes `VerdictStore`, in `verdict-cache.sqlite3`. The
+  first/last-seen and age columns, and `mutation-history.json`. Latent mutants
+  are no longer tracked; trends per file and for the repository replace them
+  (ADR-22).
+- `MutantHistoryStore` becomes `VerdictStore`, in `henitai.sqlite3`. The
   old file is not migrated: the henitai version is part of the reuse context,
   so an upgrade invalidates its verdicts anyway. `henitai clean` removes both
   old files.
@@ -51,26 +54,56 @@ A verdict is reusable only if all of these are unchanged:
 |---|---|---|
 | Source of the mutated method | yes | yes |
 | Test files | the killing test file | the full covering set, compared with the live map (as today) |
-| Production files those tests reach, by content | yes | yes |
-| Load-time code of all configured sources | yes | yes |
+| Production files the mutant's run reached | yes | yes |
+| Load-time code those files and tests depend on | yes | yes |
 | Reuse context | yes | yes |
 
 - **Only the killing test counts for `Killed`.** If that test and everything
-  it reaches are unchanged, it still fails, whatever the others do. This keeps
-  a broad integration test that merely covers a mutant from invalidating its
-  kill. Without a known killing test, all covering tests count.
-- **Files reached** come from the per-test map
-  (`PerTestCoverage#source_files_covered_by`). A missing or stale map means
-  the verdict is not cached.
+  it reaches are unchanged, it still fails, whatever the others do. Without a
+  known killing test, all selected tests count.
+- **Files reached are recorded in the mutant's own process**, with
+  `Coverage.setup(oneshot_lines: true)`, not taken from the baseline map. A
+  mutation can send a test into a file the baseline never touched, and only the
+  child sees that. Coverage is cleared after boot, so a file that is merely
+  loaded does not count as reached. A file loaded lazily during a test does.
+- **Methods that run during boot** (`RATES = build_rates`) count as reached by
+  every verdict.
 - **Load-time code** is a file's syntax tree without its method bodies, plus
-  its magic comments. Its hash over all configured sources joins the reuse
-  context. Changing a constant, a class body, a `scope` or a method signature
-  therefore invalidates everything; changing a method body does not.
-- **Methods that run while the application boots** (`RATES = build_rates`)
-  count as load-time code. The collector records a coverage snapshot when the
-  first test starts, which identifies them.
-- `ExecutionProvenance` (ADR-19) also checks the reached production files
-  before a verdict is stored.
+  its magic comments: constants, class bodies, `validates`, method signatures.
+  Ruby runs it once while loading, so coverage cannot tell which test depends
+  on it. Names can: a verdict depends on the load-time code of every file that
+  defines a constant named in its test files, their helpers or the files it
+  reached, and on the files named by *that* load-time code in turn. Names are
+  matched by their last segment, which includes too many files rather than too
+  few.
+- `ExecutionProvenance` (ADR-19) also checks these files before a verdict is
+  stored. A child that reports no coverage yields no cached verdict.
+
+#### Measurements (2026-12-22)
+
+*Recording reached files.* Simulated child on Ruby 3.3.6: fork, load `rdoc`,
+`optparse` and `csv` (198 files), run a pure-Ruby workload, medians.
+
+| Run | No coverage | `lines` | `oneshot_lines` |
+|---|---|---|---|
+| short (15 runs) | 878 ms | +27 % | +1 % |
+| long (7 runs) | 4348 ms | +34 % | +1 % |
+
+This was not a henitai run and not a Rails application, which loads far more
+code. Repeat it in step 3 on the oracle corpus and the Rails smoke application.
+
+*Invalidating by load-time code.* 228 of the 253 commits that touched `lib`
+changed load-time code. A first draft let any such change invalidate every
+verdict. Share of spec files affected per commit, last 60 commits touching
+`lib`, estimated from constant names:
+
+| Rule | Median | Mean |
+|---|---|---|
+| any load-time change invalidates everything (first draft) | 100 % | 95 % |
+| this decision, lower bound (files named by the spec) | 28 % | 26 % |
+| this decision, upper bound (everything reachable by name) | 53 % | 59 % |
+
+A commit is coarser than one edit, and this is one repository.
 
 ### 3. Hash settings, not the config file
 
@@ -102,14 +135,13 @@ This also lets `--incremental` say why a mutant runs again, for example
 The README will name these cases instead of promising that reuse "never
 happens on doubt". `--force` bypasses reuse.
 
-- **Files reached only by the mutant.** A mutation can send a test down a path
-  the baseline never took. Such a file is not in the map, so changing it does
-  not invalidate the verdict. Closing this needs coverage inside every mutant
-  child, which costs run time. Measure before deciding.
-- **Files outside the map:** templates, YAML, locales, the database schema.
+- **Load-time code used without its constant name**, for example through
+  `const_get`, a class that reopens another library's class, or a Rails
+  association such as `has_many :orders`. For Rails, symbols and strings that
+  camelize to a known class count as names too. A file that defines no constant
+  of its own, such as an initializer, joins the reuse context.
+- **Files that are not Ruby:** templates, YAML, locales, the database schema.
   Follow-up: let users add their own dependency globs.
-- **Methods run while a file is loaded lazily** during a test. Only the test
-  that triggered the load is known to depend on them.
 - Test order, environment variables and time, as in ADR-11.
 
 ## Execution paths
@@ -128,8 +160,14 @@ sharing one writer; `--incremental` and `--survivors-from` keep sharing
   to be rebuilt.
 - **Invalidate everything on any source change.** Sound, but useless for the
   normal edit-and-rerun loop.
-- **Hash whole files for every covering test, without the load-time rule.**
-  Misses a constant read by a test that runs no line of the file defining it.
+- **Invalidate everything on any load-time change.** Simple and stricter, but
+  see the measurements: the cache would be empty after almost every commit.
+- **Use reached files only, without the load-time rule.** Misses a constant, or
+  a `validates` line in a model without methods, because no test runs a line of
+  that file.
+- **Take reached files from the baseline map.** No cost at all, but it misses
+  files reached only because of the mutation, and the measured cost of closing
+  that gap is small.
 
 ## Consequences
 
@@ -137,17 +175,17 @@ sharing one writer; `--incremental` and `--survivors-from` keep sharing
   integration tests. Correctness takes precedence.
 - Breaking: `mutation-history.json` and `mutation-history.sqlite3` disappear,
   and henitai no longer tracks latent mutants.
+- Every mutant child runs with coverage enabled.
 - The first run after the upgrade starts with an empty cache.
-- The per-test map now decides `Killed` reuse too. Without it, nothing is
-  cached.
 
 ## Implementation order
 
 1. Remove the history; rename the store.
 2. Extend `rake oracle:reuse` with edits that must invalidate verdicts: a
-   called method, a constant in another file, and a boot-time method. They
-   fail before step 3.
-3. Input sets and load-time code.
+   called method, a constant in another file, a boot-time method, and a file
+   that only the mutant reaches. They fail before step 3.
+3. Record reached files in the child; input sets and load-time code. Repeat the
+   cost measurement; if a real run slows down by more than 5 %, reconsider.
 4. Settings instead of the config file; an oracle edit of `thresholds` that
    must keep every verdict.
 5. Measure the reuse rate on a real project. Only then decide on several
