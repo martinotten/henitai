@@ -95,6 +95,7 @@ module Henitai
           bundle exec henitai run
           bundle exec henitai run --since origin/main
           bundle exec henitai run 'Foo::Bar#my_method'
+          bundle exec henitai run 'MyClass'
           bundle exec henitai run 'MyNamespace*' --operators full
           bundle exec henitai run --survivors-from reports/mutation-report.json
           bundle exec henitai clean

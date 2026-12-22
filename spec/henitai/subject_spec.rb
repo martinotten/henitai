@@ -22,6 +22,33 @@ RSpec.describe Henitai::Subject do
     expect(subject.expression).to eq("Foo::Bar*")
   end
 
+  it "keeps a namespace without a wildcard apart from one with it" do
+    exact = described_class.parse("Foo::Bar")
+    wildcard = described_class.parse("Foo::Bar*")
+
+    expect([exact.expression, exact.wildcard?, wildcard.wildcard?]).to eq(["Foo::Bar", false, true])
+  end
+
+  it "does not treat a method expression as a wildcard" do
+    expect(described_class.parse("Foo::Bar#baz").wildcard?).to be(false)
+  end
+
+  describe "#selects?" do
+    def matches(pattern)
+      candidates = %w[Foo#a Foo.a Foo::Bar#a FooBar#a]
+      candidates.select { |expression| described_class.parse(pattern).selects?(described_class.parse(expression)) }
+    end
+
+    it "selects by method, by exact namespace and by wildcard" do
+      expect([matches("Foo#a"), matches("Foo"), matches("Foo*")])
+        .to eq([%w[Foo#a], %w[Foo#a Foo.a], %w[Foo#a Foo.a Foo::Bar#a]])
+    end
+
+    it "does not select a subject without a namespace" do
+      expect(described_class.parse("Foo*").selects?(described_class.new(method_name: "a"))).to be(false)
+    end
+  end
+
   it "initializes from explicit namespace metadata" do
     subject = described_class.new(
       namespace: "Foo::Bar",

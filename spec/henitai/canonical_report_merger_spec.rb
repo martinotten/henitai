@@ -126,7 +126,21 @@ RSpec.describe Henitai::CanonicalReportMerger do
       expect(merged["sessionId"]).to eq("new")
     end
 
+    ["not json", "[]", "{}"].each do |content|
+      it "warns that earlier results are lost when the prior file is #{content.inspect}" do
+        File.write("mutation-report.json", content)
+
+        expect { described_class.merge(schema({}), "mutation-report.json") }
+          .to output(/could not merge into mutation-report.json .*not carried over/).to_stderr
+      end
+    end
+
+    it "does not warn when there is no prior report" do
+      expect { described_class.merge(schema({}), "mutation-report.json") }.not_to output.to_stderr
+    end
+
     it "falls back to the current schema alone when the prior file is corrupt" do
+      allow(described_class).to receive(:warn)
       File.write("mutation-report.json", "not json")
       current = schema({ "x.rb" => file_entry(mutant_schema("x1")) })
 

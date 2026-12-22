@@ -80,7 +80,8 @@ bundle exec henitai run --since origin/main
 
 # Run on a specific subject pattern
 bundle exec henitai run 'MyClass#my_method'
-bundle exec henitai run 'MyNamespace*'
+bundle exec henitai run 'MyClass'        # only MyClass itself
+bundle exec henitai run 'MyNamespace*'   # MyNamespace and everything below it
 
 # Re-run only survivors from a prior mutation report
 bundle exec henitai run --survivors-from reports/mutation-report.json

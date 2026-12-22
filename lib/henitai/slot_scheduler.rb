@@ -197,7 +197,6 @@ module Henitai
       ScenarioExecutionResult.copy_reason(result, slot.mutant)
       results << result
       progress_reporter&.progress(slot.mutant, scenario_result: result)
-      result.release_output! if result.respond_to?(:release_output!)
     end
 
     # Memoized lazily, not built in #initialize: specs (and the no-op scheduler

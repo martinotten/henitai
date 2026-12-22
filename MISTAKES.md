@@ -285,7 +285,7 @@ variant, spec both.
 a different scenario, with all 134 verdicts appearing at once and no resume
 hint. Several runs were simply re-run until they passed.
 
-**Root cause.** The check polls the history database while henitai writes to
+**Root cause (very likely; the old logs contain no stderr).** The check polls the history database while henitai writes to
 it. `MutantHistoryStore` opened SQLite without a busy timeout, so a write that
 met a poll raised `SQLite3::BusyException`, and `HistoryCheckpointer` stopped
 checkpointing for the rest of the run. Henitai printed that warning, but the
